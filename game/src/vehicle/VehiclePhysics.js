@@ -39,7 +39,7 @@ export class VehiclePhysics {
       w.x = side * track / 2; w.z = f ? this.a : -this.b;
       const fz = m * G * (f ? this.b : this.a) / L / 2;
       const ride = 0.30 + t['ride' + k] / 1000;                   // tuning value is mm above/below stock clearance
-      w.hy = 0.317 + 0.30 - this.cgh;                             // hardpoint height in body frame
+      w.hy = (spec.body?.wr || 0.317) + 0.30 - this.cgh;                             // hardpoint height in body frame
       w.sus.configure({ k: t['spring' + k] * 1000, bump: t['bump' + k] * 1000, rebound: t['rebound' + k] * 1000, static: fz, ride });
       w.camber = t['camber' + k] * DEG; w.toe = t['toe' + k] * DEG; w.side = side;
       w.tire.configure({ compound: t['compound' + k], width: t['tireW' + k], pressure: t['press' + k], grip: t['grip' + k], fz0: 3600 });
@@ -55,7 +55,7 @@ export class VehiclePhysics {
     for (const w of this.wheels) { w.w = speed / w.r; w.tire.ux = w.tire.uy = 0; }
     this.speed = Math.abs(speed); this.still = 0; this.steer = 0; this.gearbox.gear = this.gearbox.next = 1; this.gearbox.engage = 1; this.gearbox.timer = 0; this.engine.w = 95; this.beta = 0; this.beta0 = 0; this.betaRate = 0;
   }
-  freshTires() { for (const w of this.wheels) { w.tire.temp = Math.max(this.assist.ambient, 45); w.tire.wear = 0; } }
+  freshTires() { for (const w of this.wheels) { w.tire.temp = Math.max(this.assist.ambient, w.tire.c.tOpt > 86 ? w.tire.c.tOpt * 0.85 : 45); w.tire.wear = 0; } }
   axes() {
     const [x, y, z, w] = this.q;
     this.X[0] = 1 - 2 * (y * y + z * z); this.X[1] = 2 * (x * y + z * w); this.X[2] = 2 * (x * z - y * w);
@@ -158,7 +158,11 @@ export class VehiclePhysics {
     // --- driveline
     const driven = this.split === 0 ? [W[2], W[3]] : this.split === 1 ? [W[0], W[1]] : W;
     for (const w of driven) slipMax = Math.max(slipMax, w.Vx > 1 || w.w * w.r > 3 ? (Math.abs(w.w * w.r) - Math.abs(w.Vx)) / Math.max(Math.abs(w.Vx), 4) : 0);
-    if (this.assist.tc > 0) { const lim = this.assist.tc === 2 ? 0.12 : 0.75; this.tcCut = approach(this.tcCut, slipMax > lim ? clamp(1 - (slipMax - lim) * 2.5, 0.12, 1) : 1, dt * 9); } else this.tcCut = 1;
+    const tc = t.tcs && t.tcs !== 'auto' ? +t.tcs : this.assist.tc;
+    if (tc > 0) { const lim = tc === 2 ? 0.12 : 0.75; this.tcCut = approach(this.tcCut, slipMax > lim ? clamp(1 - (slipMax - lim) * 2.5, 0.12, 1) : 1, dt * 9); } else this.tcCut = 1;
+    // stability control (part of full traction control): brake the outside front wheel and trim power once the tail steps out
+    const esc = tc === 2 && this.speed > 6 && this.in.hand < 0.2 && vz > 0 ? clamp((Math.abs(this.beta) - 0.07 + Math.max(0, Math.sign(this.beta) * this.betaRate) * 0.12) * 7, 0, 1) : 0;
+    this.esc = esc; if (esc > 0) this.tcCut = Math.min(this.tcCut, 1 - esc * 0.9);
     const drift = Math.abs(this.beta) > 0.2 && this.speed > 5;
     GB.update(dt, { rpm: E.rpm, limit: E.limit, speed: this.speed * Math.cos(this.beta), wheelR: W[2].r, throttle: thr, brake: brk, drift });
     let pedal = thr * this.tcCut; if (GB.timer > 0) pedal *= GB.next < GB.gear ? 0.75 : 0.1;
@@ -187,6 +191,7 @@ export class VehiclePhysics {
       let bt = brk * t.brakeForce * (front ? t.brakeBias : 1 - t.brakeBias) * 0.5;
       if (this.assist.abs && brk > 0.05 && Math.abs(w.Vx) > 2.5) { const k = w.tire.kappa * Math.sign(w.Vx); w.abs = approach(w.abs, k < -0.13 ? 0.05 : 1, dt * 28); bt *= w.abs; }
       if (!front) bt += this.in.hand * t.handbrake;
+      if (esc > 0 && front && w.side === Math.sign(this.beta)) bt += esc * t.brakeForce * 0.3;
       const j = bt * dt / w.I; w.w = Math.abs(w.w) <= j ? 0 : w.w - Math.sign(w.w) * j;
       w.w = clamp(w.w, -320, 320); w.rot += w.w * dt;
     }
@@ -195,7 +200,7 @@ export class VehiclePhysics {
     const df = vz * vz * this.cl; F[0] -= Y[0] * df; F[1] -= Y[1] * df; F[2] -= Y[2] * df;
     // --- body against ground (bottoming out, rollovers)
     for (let i = 0; i < 8; i++) {
-      const lx = (i & 1 ? 1 : -1) * this.half[0] * 0.92, top = i & 4, ly = (top ? this.spec.height : 0.12) - this.cgh, lz = this.zc + (i & 2 ? 1 : -1) * this.half[2] * (top ? 0.35 : 0.96);
+      const lx = (i & 1 ? 1 : -1) * this.half[0] * 0.92, top = i & 4, ly = (top ? this.spec.height : 0.12 + (this.spec.body?.lift || 0)) - this.cgh, lz = this.zc + (i & 2 ? 1 : -1) * this.half[2] * (top ? 0.35 : 0.96);
       const r = this.toWorld([lx * (top ? 0.75 : 1), ly, lz], _r), wy = p[1] + r[1];
       const g = this.world.ground(p[0] + r[0], p[2] + r[2], wy + 0.6, _g), d = g.h - wy;
       if (d > 0) {
