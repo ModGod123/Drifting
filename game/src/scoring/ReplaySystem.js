@@ -2,7 +2,7 @@
 const W = 41, HZ = 30, Q = 8000;
 export class ReplaySystem {
   constructor(sec = 240) { this.max = sec * HZ; this.d = new Float64Array(this.max * W); this.aux = new Array(this.max); this.clear(); }
-  clear() { this.n = this.head = 0; this.acc = 1; this.snaps = []; this.marks = []; this.fx = []; this.aux.fill(null); this.lastSnap = -1; }
+  clear() { this.sess = (this.sess || 0) + 1; this.n = this.head = 0; this.acc = 1; this.snaps = []; this.marks = []; this.fx = []; this.aux.fill(null); this.lastSnap = -1; }
   // T: shared clock, s: distance along the endless road
   record(T, dt, car, s = 0) {
     this.T = T; const P = car.phys, S = P.soft; if (S && S.stamp !== this.stamp && (T - this.lastSnap > 1 / HZ || !S.any)) { this.stamp = S.stamp; this.lastSnap = T; this.snaps.push({ t: T, q: S.any ? pack(S) : null }); if (this.snaps.length > 1200) thin(this.snaps); }

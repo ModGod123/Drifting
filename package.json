@@ -7,7 +7,7 @@
   "scripts": {
     "start": "npx serve game",
     "images": "node tools/make-images.mjs",
-    "test": "node test/phys.mjs && node test/gen.mjs && node test/ai.mjs && node test/grip.mjs && node test/rivals.mjs && node test/crash.mjs && node test/func.mjs"
+    "test": "node test/phys.mjs && node test/gen.mjs && node test/ai.mjs && node test/grip.mjs && node test/rivals.mjs && node test/crash.mjs && node test/func.mjs && node test/editor.mjs"
   },
   "devDependencies": { "playwright": "^1.50.0", "three": "0.188.0", "@fontsource/saira": "^5", "@fontsource/saira-condensed": "^5" }
 }
