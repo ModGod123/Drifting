@@ -1,4 +1,5 @@
 import { normalizeTrack } from './TrackSerializer.js';
+import { CITY_DEF } from '../city/Plan.js';
 import { envBase } from './Environments.js';
 // Built-in locations, written in the same JSON format the editor saves, so any of them can be opened, copied and changed.
 const R = (closed, nodes, o = {}) => ({ closed, ...o, nodes: nodes.map(([x, z, y = 0, w, bank, more]) => ({ x, z, y, ...(w ? { w } : {}), ...(bank ? { bank } : {}), ...(more || {}), ...(o.all || {}) })) });
@@ -19,4 +20,6 @@ const raw = [
   { id: 'p-coast', name: 'Cala Rossa', env: 'coast', blurb: 'Fast sweepers above the sea, 2.6 km', roads: [R(true, coast)], objects: [] },
 ];
 export const LIBRARY = raw.map(t => ({ ...normalizeTrack(t), blurb: t.blurb, builtin: true }));
+// the free-roam city. Its streets come from src/city/Plan.js, so it cannot be opened in the track editor
+export const CITY = { ...normalizeTrack(CITY_DEF), blurb: '12 districts, traffic, a ring road, a hill pass', builtin: true, city: true }; LIBRARY.unshift(CITY);
 export const blankTrack = (env = 'circuit') => normalizeTrack({ name: 'New track', env, roads: [{ closed: true, nodes: [[-70, 0], [0, -6], [70, 0], [100, 50], [60, 95], [0, 80], [-60, 100], [-105, 50]].map(([x, z]) => ({ x, z, y: Math.max(0, envBase(env, x, z, 1)) })) }] });

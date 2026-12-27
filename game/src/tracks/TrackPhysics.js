@@ -7,8 +7,8 @@ import { surfIndex, SURFACES } from '../vehicle/TireModel.js';
 const CELL = 12, REACH = 48, key = (i, j) => i * 73856093 ^ j * 19349663;
 const BAR = 0.55;
 export class TrackPhysics {
-  constructor() { this.cells = new Map(); this.pads = []; this.solids = new Map(); this.env = 'touge'; this.elev = 1; this.wet = 0; this.puddles = 0; this.count = 0; this.snow = 0; this.cones = []; }
-  reset(env, elev = 1) { this.cells.clear(); this.solids.clear(); this.pads = []; this.cones = []; this.env = env; this.elev = elev; this.count = 0; const E = ENVS[env]; this.gs = surfIndex(E.ground); this.ss = surfIndex(E.shoulder); this.base = E.base; }
+  constructor() { this.cells = new Map(); this.pads = []; this.solids = new Map(); this.env = 'touge'; this.elev = 1; this.wet = 0; this.puddles = 0; this.count = 0; this.snow = 0; this.cones = []; this.city = null; this.movers = []; }
+  reset(env, elev = 1) { this.city = null; this.movers = []; this.cells.clear(); this.solids.clear(); this.pads = []; this.cones = []; this.env = env; this.elev = elev; this.count = 0; const E = ENVS[env]; this.gs = surfIndex(E.ground); this.ss = surfIndex(E.shoulder); this.base = E.base; }
   addSamples(S) {
     for (const s of S) {
       const r = REACH + s.hw, i0 = Math.floor((s.x - r) / CELL), i1 = Math.floor((s.x + r) / CELL), j0 = Math.floor((s.z - r) / CELL), j1 = Math.floor((s.z + r) / CELL);
@@ -33,18 +33,19 @@ export class TrackPhysics {
   solidsAt(x, z) { return this.solids.get(key(Math.floor(x / 20), Math.floor(z / 20))); }
   // nearest road centre line; returns {s,lat,t,edge} reused object
   nearest(x, z, y, out = _near, maxDy = 6) {
-    const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); out.s = null; if (!c) return null;
-    let best = 1e9, bs = null;
+    const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); out.s = null; const town = this.city && (y == null || Math.abs(y) < Math.min(maxDy, 4)) && this.city.near(x, z, _town); if (!c) return town ? Object.assign(out, _town) : null;
+    let best = town ? _town.lat * _town.lat * 0.98 + (y == null ? 0 : y * y * 4) : 1e9, bs = null;
     for (const s of c) { const dx = x - s.x, dz = z - s.z, d = dx * dx + dz * dz; if (d < best && (y == null || Math.abs(s.y - y) < maxDy)) { best = d; bs = s; } }
-    if (!bs) return null; project(bs, x, z, out); const d = Math.sqrt(best) - 1.2; if (d > Math.abs(out.lat)) out.lat = (out.lat < 0 ? -1 : 1) * d; return out; // a clipped sample list can hide the true perpendicular
+    if (!bs) return town ? Object.assign(out, _town) : null; project(bs, x, z, out); const d = Math.sqrt(best) - 1.2; if (d > Math.abs(out.lat)) out.lat = (out.lat < 0 ? -1 : 1) * d; return out; // a clipped sample list can hide the true perpendicular
   }
-  edge(x, z) { // clearance to the closest hard surface, used by scenery placement
+  edge(x, z) { if (this.city?.inside(x, z, -9)) return -1; // clearance to the closest hard surface, used by scenery placement
     let e = 1e9; const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (c) for (const s of c) { const d = Math.hypot(x - s.x, z - s.z) - s.hw; if (d < e) e = d; }
     for (const p of this.pads) e = Math.min(e, padEdge(p, x, z));
     return e;
   }
   terrain(x, z, sink = 0) {
+    if (this.city) { if (sink ? this.city.inside(x, z, 12) : this.city.inside(x, z)) return sink ? -1.2 : this.city.floor(x, z, _fl).h; }
     const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     const base = this.base(x, z, this.elev);
     let h = base, e = 1e9;
@@ -82,6 +83,7 @@ export class TrackPhysics {
       for (const r of R) if (r.e <= r.s.sh && Math.abs(r.h - top) < 1.6) { const w = Math.max(0.002, r.e < 0 ? Math.min(1, -r.e / 3) : 0.002); W += w; hh += w * r.h; if (w > mw || !main) { mw = w; main = r; } }
       if (main) { H = hh / W; _h.s = main.s; _h.n = main.n; _h.sh = main.e > 0; }
     }
+    _h.town = null; if (this.city?.inside(x, z)) { this.city.floor(x, z, _fl); if (_fl.h > H - 0.02 || H < -1e8) { H = _fl.h; _h.town = _fl; _h.s = null; } }
     for (const p of this.pads) if (p.y <= y + 0.9 && p.y > H - 0.02 && padEdge(p, x, z) <= 0) { H = p.y; _h.pad = p; _h.s = null; }
     return H;
   }
@@ -90,7 +92,8 @@ export class TrackPhysics {
     let H = this.hard(x, z, y);
     o.grip = 1; o.wet = this.wet; o.rough = 0; o.puddle = 0;
     if (H > -1e8) {
-      if (_h.pad) { const p = _h.pad; o.surf = p.si; o.nx = 0; o.ny = 1; o.nz = 0; o.grip = p.grip; o.wet = p.roof ? p.wet : Math.max(this.wet, p.wet); if (p.roof) o.dry = 1; }
+      if (_h.town && !_h.pad) { const f = _h.town; o.surf = f.surf; o.nx = 0; o.ny = 1; o.nz = 0; }
+      else if (_h.pad) { const p = _h.pad; o.surf = p.si; o.nx = 0; o.ny = 1; o.nz = 0; o.grip = p.grip; o.wet = p.roof ? p.wet : Math.max(this.wet, p.wet); if (p.roof) o.dry = 1; }
       else {
         const s = _h.s, n = _h.n, il = 1 / Math.sqrt(1 + n.sl * n.sl + s.gy * s.gy);
         o.nx = (-n.sl * s.nx - s.gy * s.tx) * il; o.nz = (-n.sl * s.nz - s.gy * s.tz) * il; o.ny = il;
@@ -111,20 +114,21 @@ export class TrackPhysics {
     if (car.speed < 0.05 && !car.forceCollide) return;
     const { p, X, Y, Z, half, zc } = car, S = car.soft?.on ? car.soft : null, reach = half[2] + 1.2, mid = this.nearest(p[0], p[2], p[1], _near, 3), rails = !mid || Math.abs(mid.lat) + reach > mid.hw + mid.s.sh - 0.15, N = _list; N.length = 0;
     for (let i = -1; i < 2; i += 2) for (let j = -1; j < 2; j += 2) { const c = this.solids.get(key(Math.floor((p[0] + i * reach) / 20), Math.floor((p[2] + j * reach) / 20))); if (c) for (const o of c) { const r = (o.r || Math.hypot(o.hx, o.hz)) + reach; if ((o.x - p[0]) ** 2 + (o.z - p[2]) ** 2 < r * r && !N.includes(o)) N.push(o); } }
+    for (const m of this.movers) { const r = m.R + reach; if ((m.x - p[0]) ** 2 + (m.z - p[2]) ** 2 < r * r) N.push(m); }
     if (rails || N.length) for (let i = 0, C = S ? S.probes.length : 8; i < C; i++) { // with crash damage on, the points follow the bent outline of the car
       let sx, sy = 0, sz; if (S) { const q = S.probes[i], d = S.disp(q[0], q[1], q[2], _d); sx = q[0] + S.off[0] + d[0]; sy = q[1] + S.off[1]; sz = q[2] + S.off[2] + d[2]; } else { sx = PTS[i][0] * half[0]; sz = PTS[i][1] * half[2] + zc; }
       const x = p[0] + X[0] * sx + Y[0] * sy + Z[0] * sz, z = p[2] + X[2] * sx + Y[2] * sy + Z[2] * sz, y = p[1] + X[1] * sx + Z[1] * sz;
       const n = rails && this.nearest(x, z, y, _near, 3);
       if (n) {
         const s = n.s, off = n.hw + s.sh - 0.15, side = n.lat > 0 ? 1 : -1, type = side > 0 ? s.bl : s.br, pen = Math.abs(n.lat) - off;
-        if (type && pen > 0 && pen < 2.2 && y - n.y < 1.5) this.hit(car, x, y, z, -side * s.nx, -side * s.nz, pen, type === 3 ? 'tyre' : type === 2 ? 'wall' : 'rail', [sx, 0, sz], S?.probes[i]);
+        if (type && pen > 0 && pen < 2.2 && y - n.y < 1.5 && (!s.bridge || y > n.y - 0.7)) this.hit(car, x, y, z, -side * s.nx, -side * s.nz, pen, type === 3 ? 'tyre' : type === 2 ? 'wall' : 'rail', [sx, 0, sz], S?.probes[i]);
       }
       for (const o of N) {
         if (y > o.y1 || y < o.y0 - 1) continue;
         const dx = x - o.x, dz = z - o.z;
         if (o.r) { if (S && o.r < 0.9) continue; const d = Math.hypot(dx, dz); if (d < o.r) this.hit(car, x, y, z, dx / (d || 1), dz / (d || 1), o.r - d, o.kind || 'solid', [sx, 0, sz], S?.probes[i]); }
         else { const lx = dx * o.c - dz * o.sn, lz = dx * o.sn + dz * o.c, px = o.hx - Math.abs(lx), pz = o.hz - Math.abs(lz);
-          if (px > 0 && pz > 0) { const ax = px < pz, sg = Math.sign(ax ? lx : lz) || 1, nx = ax ? sg * o.c : sg * o.sn, nz = ax ? -sg * o.sn : sg * o.c; this.hit(car, x, y, z, nx, nz, Math.min(px, pz, 0.6), o.kind || 'solid', [sx, 0, sz], S?.probes[i]); } }
+          if (px > 0 && pz > 0) { const ax = px < pz, sg = Math.sign(ax ? lx : lz) || 1, nx = ax ? sg * o.c : sg * o.sn, nz = ax ? -sg * o.sn : sg * o.c; this.hit(car, x, y, z, nx, nz, Math.min(px, pz, 0.6), o.kind || 'solid', [sx, 0, sz], S?.probes[i], o.mover ? o : null); } }
       }
     }
     // slim posts between body sample points
@@ -142,16 +146,16 @@ export class TrackPhysics {
       if (Math.abs(lx) < half[0] + 0.15 && Math.abs(lz) < half[2] + 0.15) { k.vx = car.v[0] * 1.15 + (Math.random() - 0.5) * 3; k.vz = car.v[2] * 1.15 + (Math.random() - 0.5) * 3; k.vy = 2 + car.speed * 0.15; k.spin = 8; k.live = 1; car.impacts.push({ x: k.x, y: p[1], z: k.z, j: 60, kind: 'cone', local: [lx, 0, lz] }); }
     }
   }
-  hit(car, x, y, z, nx, nz, pen, kind, local, probe) {
+  hit(car, x, y, z, nx, nz, pen, kind, local, probe, mv) { // mv: a traffic car, which moves when pushed
     const r = [x - car.p[0], y - car.p[1], z - car.p[2]]; r[1] = clamp(r[1], -0.12, 0.12); const S = probe && car.soft?.on ? car.soft : null;
-    const n = [nx, 0, nz], v = car.pointVel(r, [0, 0, 0]), vn = v[0] * nx + v[2] * nz, fix = S ? Math.min(pen * 0.35, 0.012) : pen * 0.35;
+    const n = [nx, 0, nz], v = car.pointVel(r, [0, 0, 0]); if (mv) { v[0] -= mv.vx - mv.w * (z - mv.z) * -1; v[2] -= mv.vz - mv.w * (x - mv.x); } const vn = v[0] * nx + v[2] * nz, fix = S ? Math.min(pen * 0.35, 0.012) : pen * 0.35;
     if (vn >= 0) { car.p[0] += nx * fix; car.p[2] += nz * fix; return; }
-    const e = kind === 'tyre' ? 0.05 : kind === 'rail' ? 0.12 : S ? 0.08 : 0.18, M = car.effMass(r, n); let j = -(1 + (vn < -1.5 ? e : 0)) * vn * M, bent = 0;
+    const e = kind === 'tyre' ? 0.05 : kind === 'rail' ? 0.12 : S ? 0.08 : 0.18; let M = car.effMass(r, n); if (mv) { const q = (x - mv.x) * nz - (z - mv.z) * nx, k = 1 / (1 / mv.m + q * q / mv.I); M = M * k / (M + k); } let j = -(1 + (vn < -1.5 ? e : 0)) * vn * M, bent = 0;
     if (S) { // the push cannot exceed what the metal, or the barrier, can take
       const { X, Y, Z } = car, lx = nx * X[0] + nz * X[2], ly = nx * Y[0] + nz * Y[2], lz = nx * Z[0] + nz * Z[2], pole = probe[4] === 1, own = S.strength(probe[0], probe[1], probe[2], lx, lz) * (pole ? 2.6 : 1), give = kind === 'tyre' ? pen < 0.6 ? 7000 + pen * 26000 : 1e9 : kind === 'rail' && pen < 0.12 ? 34000 : 1e9, cap = Math.min(own, give) * STEP;
       if (j > cap) { j = cap; if (own <= give) { bent = Math.min(pen, 0.14); S.push(probe[0], probe[1], probe[2], lx * bent, ly * bent, lz * bent, pole ? 0.33 : 0.38, kind === 'rail' || kind === 'tyre' ? 0 : 1); S.energy += j * -vn; } } else { car.p[0] += nx * fix; car.p[2] += nz * fix; }
     } else { car.p[0] += nx * fix; car.p[2] += nz * fix; }
-    car.impulse([nx * j, 0, nz * j], r);
+    car.impulse([nx * j, 0, nz * j], r); if (mv) mv.push(-nx * j, -nz * j, x, z);
     let tx = v[0] - vn * nx, tz = v[2] - vn * nz, ty = bent ? v[1] : 0; const vt = Math.hypot(tx, tz), va = Math.hypot(tx, ty, tz); // folded metal digs in and also stops the car riding up
     if (va > 0.05) { tx /= va; ty /= va; tz /= va; const mu = kind === 'tyre' ? 0.55 : bent ? 0.45 : 0.22, jt = Math.min(mu * j, va * car.effMass(r, [tx, ty, tz])); car.impulse([-tx * jt, -ty * jt, -tz * jt], r); }
     if (bent) { const k = 1 - Math.min(0.03, j / car.m * 0.05); car.o[0] *= k; car.o[2] *= k; }
@@ -161,7 +165,7 @@ export class TrackPhysics {
 // one report per obstacle type and frame, placed at the hardest contact
 export function note(car, i) { const o = car.impacts.find(q => q.kind === i.kind && !q.scrape); if (!o) return car.impacts.push(i); const j = o.j + i.j, bent = o.bent + i.bent, vt = Math.max(o.vt, i.vt); if (i.vn > o.vn) Object.assign(o, i); o.j = j; o.bent = bent; o.vt = vt; }
 const PTS = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0.35], [-1, 0.35], [1, -0.35], [-1, -0.35]];
-const _list = [], _d = [0, 0, 0]; const _near = {}, _n2 = {}, _h = {}, R = [];
+const _town = {}, _fl = {}, _list = [], _d = [0, 0, 0]; const _near = {}, _n2 = {}, _h = {}, R = [];
 export const puddle = (x, z) => smooth(0.45, 1.25, Math.sin(x * 0.31 + Math.sin(z * 0.17) * 2) * Math.sin(z * 0.27 + Math.sin(x * 0.13) * 2) + 0.3 * Math.sin(x * 0.9) * Math.sin(z * 0.8));
 export function padEdge(p, x, z) { const dx = x - p.x, dz = z - p.z, lx = Math.abs(dx * p.c - dz * p.sn) - p.w / 2, lz = Math.abs(dx * p.sn + dz * p.c) - p.d / 2; return lx > 0 && lz > 0 ? Math.hypot(lx, lz) : Math.max(lx, lz); }
 function project(s, x, z, o) {
@@ -179,5 +183,5 @@ TrackPhysics.prototype.nearestOther = function (x, z, s0) {
   const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
   for (const s of c) { if (s.rid === s0.rid || Math.abs(s.y - s0.y) > 2.5) continue; const dx = x - s.x, dz = z - s.z; if (Math.abs(dx * s.nx + dz * s.nz) < s.hw - 0.2 && Math.abs(dx * s.tx + dz * s.tz) < 2.2) return true; }
   for (const p of this.pads) if (Math.abs(p.y - s0.y) < 2 && padEdge(p, x, z) < 0) return true;
-  return false;
+  return !!this.city && s0.y < 0.8 && this.city.inside(x, z);
 };

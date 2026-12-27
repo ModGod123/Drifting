@@ -4,24 +4,26 @@ import { sampleRoad } from './RoadSpline.js';
 import { RoadChunk, buildPad } from './RoadGenerator.js';
 import { PROPS, instanceGroup, disposeInstances, propSolid, propParts } from './Props.js';
 import { ProceduralGenerator } from './ProceduralGenerator.js';
+import { City } from '../city/City.js';
+import { SPOTS } from '../city/Plan.js';
 import { clamp } from '../core/util.js';
 // The active world: either an authored JSON track or an endless generated one, sharing the same physics, streaming and scenery.
 export class Track {
   constructor(scene, world, streamer) { this.scene = scene; this.world = world; this.st = streamer; this.group = new THREE.Group(); scene.add(this.group); this.pieces = []; this.main = null; this.clips = []; }
-  clear() { this.pieces.forEach(p => p.dispose()); this.pieces = []; this.st.reset(); this.main = null; this.def = null; this.genP = null; this.clips = []; this.coneMesh = null; this.lampList = []; if (this.clipG) { disposeInstances(this.clipG); this.clipG.removeFromParent(); this.clipG = null; } }
+  clear() { this.city?.dispose(); this.city = null; this.pieces.forEach(p => p.dispose()); this.pieces = []; this.st.reset(); this.main = null; this.def = null; this.genP = null; this.clips = []; this.coneMesh = null; this.lampList = []; if (this.clipG) { disposeInstances(this.clipG); this.clipG.removeFromParent(); this.clipG = null; } }
   load(def) {
-    this.clear(); this.def = def; const W = this.world, env = def.env; W.reset(env, def.elev); this.env = env;
+    this.clear(); this.def = def; const W = this.world, env = def.env; W.reset(env, def.elev); this.env = env; if (def.city) W.city = this.city = new City(this);
     const all = def.roads.map(r => sampleRoad(r, env)); all.forEach(S => W.addSamples(S)); def.pads.forEach(p => W.addPad({ ...p }));
-    W.multi = all.length > 1 || def.pads.length ? (x, z, s) => { const c = W.nearestOther(x, z, s); return c; } : null;
+    W.multi = all.length > 1 || def.pads.length || def.city ? (x, z, s) => { const c = W.nearestOther(x, z, s); return c; } : null;
     all.forEach((S, o) => { for (let i = 0; i < S.length - (def.roads[o].closed ? 0 : 1); i += 32) { const run = S.slice(i, i + 33); if (run.length < 33 && def.roads[o].closed) run.push(S[0]); if (run.length < 2) continue; const c = new RoadChunk(run, W, { env, order: o, owner: `c${o}-${i}` }); this.group.add(c.group); this.pieces.push(c); } });
-    W.pads.forEach(p => { const g = buildPad(p, W); this.group.add(g); this.pieces.push({ dispose: () => g.userData.dispose() }); });
+    if (!def.city) W.pads.forEach(p => { const g = buildPad(p, W); this.group.add(g); this.pieces.push({ dispose: () => g.userData.dispose() }); });
     this.placeObjects(def.objects);
     this.main = all.map((S, i) => [S, def.roads[i]]).sort((a, b) => (b[1].closed - a[1].closed) || b[0].length - a[0].length)[0]?.[0] || null; this.closed = !!this.main && def.roads.some((r, i) => all[i] === this.main && r.closed); this.length = this.main?.length_ || 0;
     this.lampList = [...this.pieces.flatMap(p => p.lamps || []), ...def.objects.filter(o => PROPS[o.t]?.light).map(o => { const l = PROPS[o.t].light, y = o.y ?? W.height(o.x, o.z); return { x: o.x + Math.sin(o.r) * l[2], y: y + l[1], z: o.z + Math.cos(o.r) * l[2], c: l[3] }; }), ...def.pads.filter(p => p.roof).flatMap(p => { const o = [], c = Math.cos(p.r), s = Math.sin(p.r); for (let a = -p.w / 2 + 12; a < p.w / 2; a += 24) for (let b = -p.d / 2 + 12; b < p.d / 2; b += 24) o.push({ x: p.x + a * c + b * s, y: p.y + 3.1, z: p.z - a * s + b * c, c: '#dfe9ff', always: 1 }); return o; })];
     this.st.begin(env); this.makeClips();
   }
   endless(params) { this.clear(); this.genP = params; this.env = params.env; this.world.reset(params.env, params.elevation); this.world.multi = null; const g = this.gen = new ProceduralGenerator(params); this.st.opt.density = params.scenery; this.st.begin(params.env, g); this.closed = false; this.length = params.lapLength; }
-  get lamps() { return this.genP ? this.st.lamps : this.lampList; }
+  get lamps() { return this.genP ? this.st.lamps : this.city ? [...this.lampList, ...this.city.lamps] : this.lampList; }
   placeObjects(list) {
     const W = this.world, stat = [], cones = [];
     for (const o of list) { const P = PROPS[o.t]; if (!P) continue; const y = o.y ?? W.height(o.x, o.z); if (P.cone) { cones.push({ ...o, y }); continue; } stat.push({ ...o, y }); const s = propSolid(o.t, o.x, y, o.z, o.r, o.s, 'obj'); if (s) W.addSolid(s); if (P.wide) for (const d of [-1, 1]) W.addSolid({ x: o.x + Math.cos(o.r) * 9 * o.s * d, z: o.z - Math.sin(o.r) * 9 * o.s * d, y0: y, y1: y + 6, r: 0.35, kind: 'post', owner: 'obj' }); }
@@ -37,7 +39,7 @@ export class Track {
     const S = this.genP ? this.gen.live : this.main; if (!S) { const p = this.def.pads[0]; return { x: p.x, y: p.y, z: p.z, yaw: p.r }; }
     const s = S[this.genP ? 10 : Math.min(3, S.length - 1)]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) };
   }
-  nearestSpawn(x, y, z) { const n = this.world.nearest(x, z, y, {}, 12) || this.world.nearest(x, z, null, {}); if (!n) { let bp = null, bd = 1e9; for (const p of this.world.pads) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bp = p; } } if (bp) return { x: clamp(x, bp.x - bp.w * 0.35, bp.x + bp.w * 0.35), y: bp.y, z: clamp(z, bp.z - bp.d * 0.35, bp.z + bp.d * 0.35), yaw: bp.r }; if (this.genP) { const s = this.gen.live[20]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; } return this.spawn(); } const s = n.s; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; }
+  nearestSpawn(x, y, z) { if (this.city && this.world.nearest(x, z, y, {}, 4)?.s.city) { const { s, lat } = this.world.nearest(x, z, y, {}, 4), d = lat > 0 ? -1 : 1, off = Math.min(s.hw - 3, s.hw > 14 ? 9.4 : 2.7); return { x: s.x - s.nx * off * d, y: this.world.height(s.x - s.nx * off * d, s.z - s.nz * off * d, y + 1), z: s.z - s.nz * off * d, yaw: Math.atan2(s.tx * d, s.tz * d) }; } if (this.city && x < -700) { const p = SPOTS[2]; return { x: p.x, y: this.world.height(p.x, p.z), z: p.z, yaw: p.r }; } const n = this.world.nearest(x, z, y, {}, 12) || this.world.nearest(x, z, null, {}); if (!n) { let bp = null, bd = 1e9; for (const p of this.world.pads) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bp = p; } } if (bp) return { x: clamp(x, bp.x - bp.w * 0.35, bp.x + bp.w * 0.35), y: bp.y, z: clamp(z, bp.z - bp.d * 0.35, bp.z + bp.d * 0.35), yaw: bp.r }; if (this.genP) { const s = this.gen.live[20]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; } return this.spawn(); } const s = n.s; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; }
   // Clipping points sit at the inside of each apex, with an outer zone on corner exit
   makeClips() {
     this.clips = []; const S = this.main; if (!S || S.length < 40) return; if (this.def.clips) { this.clips = this.def.clips; return; } let i = 0; const n = S.length;

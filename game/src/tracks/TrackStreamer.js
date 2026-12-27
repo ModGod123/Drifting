@@ -70,13 +70,14 @@ export class TrackStreamer {
   }
   touch(S) { for (let q = 0; q < S.length; q += 8) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = Math.floor((S[q].x + i * 60) / TILE) + ',' + Math.floor((S[q].z + j * 60) / TILE); if (this.tiles.has(k)) this.dirty.add(k); } }
   update(x, z, all) {
+    const town = this.world.city; town?.stream(x, z, all);
     const V = this.opt.view, r = Math.ceil(V / TILE), ci = Math.floor(x / TILE), cj = Math.floor(z / TILE); let budget = all ? 1e9 : 1;
     if (this.sea) this.sea.position.set(x, this.sea.position.y, z);
     for (const [k, t] of this.tiles) { const d = Math.hypot((t.i + 0.5) * TILE - x, (t.j + 0.5) * TILE - z); if (d > V + TILE * 1.6) { t.dispose(); this.tiles.delete(k); this.dirty.delete(k); } }
     const want = this._want ||= []; want.length = 0;
-    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const a = ci + i, b = cj + j, d = Math.hypot((a + 0.5) * TILE - x, (b + 0.5) * TILE - z); if (d > V + TILE * 0.5) continue; const lod = d < 150 * this.opt.lod ? 0 : d < 330 * this.opt.lod ? 1 : 2, k = a + ',' + b, t = this.tiles.get(k); if (!t || t.lod > lod || (t.lod < lod - 1) || this.dirty.has(k)) want.push([d - (t ? 0 : 300) + (t && t.lod > lod ? -100 : 0), a, b, lod, k, t]); }
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const a = ci + i, b = cj + j, d = Math.hypot((a + 0.5) * TILE - x, (b + 0.5) * TILE - z); if (d > V + TILE * 0.5 || town?.inside((a + 0.5) * TILE, (b + 0.5) * TILE, 12 + TILE * 0.5)) continue; const lod = d < 150 * this.opt.lod ? 0 : d < 330 * this.opt.lod ? 1 : 2, k = a + ',' + b, t = this.tiles.get(k); if (!t || t.lod > lod || (t.lod < lod - 1) || this.dirty.has(k)) want.push([d - (t ? 0 : 300) + (t && t.lod > lod ? -100 : 0), a, b, lod, k, t]); }
     if (want.length) { want.sort((p, q) => p[0] - q[0]); for (const [, a, b, lod, k, t] of want) { if (budget-- <= 0) break; if (t) t.dispose(); this.dirty.delete(k); const n = new Tile(a, b, lod, this.world, this.opt); this.tiles.set(k, n); this.root.add(n.group); } }
     return want.length;
   }
-  rebuildTiles() { for (const t of this.tiles.values()) t.dispose(); this.tiles.clear(); this.dirty.clear(); }
+  rebuildTiles() { this.world.city?.relod(); for (const t of this.tiles.values()) t.dispose(); this.tiles.clear(); this.dirty.clear(); }
 }

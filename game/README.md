@@ -12,6 +12,7 @@ Run it: `npx serve .` (or any static server) in this folder, then open the addre
 | src/graphics | Materials, procedural textures, sky and light, post-processing, particles, presets |
 | src/audio | Synthesised engine, tyre and ambient sound, music player, tag reader |
 | src/scoring | Drift scoring, analysis, replay |
+| src/city | City freeroam. `Plan.js` is the whole street plan, `Buildings.js` what stands on it, `Traffic.js` the other cars |
 | src/studio | Replay editor: `Edit.js` is the list of shots, `Rigs.js` the cameras, `Exporter.js` and `Mp4.js` make the video file |
 | src/storage | IndexedDB and localStorage |
 | src/ui | Every screen and the driving HUD |

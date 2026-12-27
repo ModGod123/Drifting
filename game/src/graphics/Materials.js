@@ -6,7 +6,7 @@ export const G = {
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
   uPrevCol: { value: null }, uPrevDepth: { value: null }, uPrevVP: { value: new THREE.Matrix4() }, uPrevNF: { value: new THREE.Vector2(0.1, 1000) }, uSSR: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
 };
-const NOISE = `
+export const NOISE = `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 float puddleN(vec2 p){return smoothstep(.45,1.25,sin(p.x*.31+sin(p.y*.17)*2.)*sin(p.y*.27+sin(p.x*.13)*2.)+.3*sin(p.x*.9)*sin(p.y*.8));}`;
@@ -24,7 +24,7 @@ vec4 ssr(vec3 P,vec3 R,float rough){
       vec3 col=min(texture2D(uPrevCol,uv).rgb,vec3(14.))*.4+min(texture2D(uPrevCol,uv+px).rgb,vec3(14.))*.3+min(texture2D(uPrevCol,uv-px).rgb,vec3(14.))*.3;return vec4(col,e.x*e.y);}
     t=t*grow+.05;}
   return vec4(0.);}`;
-function patch(mat, key, f) { mat.onBeforeCompile = s => { for (const k in G) s.uniforms[k] = G[k]; f(s); }; mat.customProgramCacheKey = () => key; return mat; }
+export function patch(mat, key, f) { mat.onBeforeCompile = s => { for (const k in G) s.uniforms[k] = G[k]; f(s); }; mat.customProgramCacheKey = () => key; return mat; }
 const cache = {};
 export const surfaceNames = ['asphalt', 'oldasphalt', 'concrete', 'gravel', 'dirt', 'grass', 'snow', 'polished'];
 const TILE = { asphalt: 3, oldasphalt: 4, concrete: 5, gravel: 2.5, dirt: 4, grass: 3, snow: 5, polished: 6 };
@@ -56,7 +56,13 @@ ${kind === 'road' ? `
  float e1=1.-smoothstep(.06,.06+fw,abs(al-(hw-.35)));float cd=(1.-smoothstep(.06,.06+fw,al))*step(fract(s0/8.),.5);
  vec3 pc=vec3(.72);float pa=0.;
  if(mk>.5&&mk<1.5)pa=e1;if(mk>1.5&&mk<2.5){pa=max(e1,cd);if(cd>e1)pc=vec3(.72,.56,.2);}
- if(mk>2.5){pa=e1;float kb=smoothstep(.007,.011,abs(vRoad.z))*step(hw-.9,al);if(kb>.01){pa=kb;pc=mix(vec3(.6,.04,.03),vec3(.74),step(.5,fract(s0/2.)));worn=max(worn,.8);}}
+ if(mk>2.5&&mk<3.5){pa=e1;float kb=smoothstep(.007,.011,abs(vRoad.z))*step(hw-.9,al);if(kb>.01){pa=kb;pc=mix(vec3(.6,.04,.03),vec3(.74),step(.5,fract(s0/2.)));worn=max(worn,.8);}}
+ if(mk>3.5){float ds=step(fract(s0/9.),.36),q=1.-smoothstep(.055,.055+fw,abs(al-.16)); // city streets
+  if(mk<4.5){float d1=(1.-smoothstep(.06,.06+fw,abs(al-hw*.5)))*ds;pa=max(q,d1);if(q>d1)pc=vec3(.72,.56,.2);} // avenue: double centre line, lane dashes
+  else if(mk<5.5){float a1=1.-smoothstep(.07,.07+fw,abs(al-6.4)),d1=(1.-smoothstep(.06,.06+fw,abs(al-11.3)))*ds;pa=max(a1,d1);if(al<6.4&&fract((s0+lat)*.16)<.1){pa=max(pa,.8);}} // under the flyover
+  else if(mk<6.5){float c1=(1.-smoothstep(.06,.06+fw,al))*step(fract(s0/7.),.5),p1=1.-smoothstep(.05,.05+fw,abs(al-(hw-2.25)));pa=max(c1,p1*.8);if(c1>p1)pc=vec3(.72,.56,.2);} // side street with parking
+  else if(mk<7.5)pa=smoothstep(.0,.02+fw,abs(fract(lat/1.1)-.5)-.24)*step(al,hw-.5); // crossing
+  else pa=step(0.,lat*(mk<8.5?1.:-1.))*step(al,hw-.4);} // stop line
  pa*=worn*${loose ? '0.' : '1.'};gPaint=pa;diffuseColor.rgb=mix(diffuseColor.rgb,pc*(.7+.3*gOrm.a),pa*.9);
 }` : ''}
 gSnow=smoothstep(1.-uSnow*1.15,1.25-uSnow*.95,vn(vWP.xz*.5)*.5+vn(vWP.xz*2.)*.25+.25${kind === 'road' ? '-.25*exp(-pow((al-1.)/.7,2.))' : '+.12'});diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),gSnow*.93);

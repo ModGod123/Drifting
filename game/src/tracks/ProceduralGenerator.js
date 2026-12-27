@@ -20,7 +20,7 @@ export const GEN_PARAMS = [
 export const defaultGen = (style = 'touge') => ({ style, env: STYLES[style].env, seed: 'KAZE-001', lapLength: 2000, dirBias: 0, random: 0.5, scenery: 1, surface: ENVS[STYLES[style].env].surf, ...STYLES[style].p });
 export function sanitizeGen(g) {
   const o = { ...defaultGen(STYLES[g?.style] ? g.style : 'touge'), ...(g || {}) };
-  if (!STYLES[o.style]) o.style = 'touge'; if (!ENVS[o.env] || o.env === 'garage') o.env = STYLES[o.style].env; o.seed = String(o.seed || 'KAZE-001').slice(0, 40);
+  if (!STYLES[o.style]) o.style = 'touge'; if (!ENVS[o.env] || ENVS[o.env].hidden || o.env === 'garage') o.env = STYLES[o.style].env; o.seed = String(o.seed || 'KAZE-001').slice(0, 40);
   for (const [k, , a, b] of GEN_PARAMS) { const v = +o[k]; o[k] = Number.isFinite(v) ? clamp(v, a, b) : defaultGen(o.style)[k]; }
   if (surfIndex(o.surface) === 0 && o.surface !== 'asphalt') o.surface = ENVS[o.env].surf;
   return o;
