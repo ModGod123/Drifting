@@ -7,7 +7,7 @@ Run it: `npx serve .` (or any static server) in this folder, then open the addre
 | Folder | What lives there |
 |---|---|
 | src/core | Game loop, 400 Hz physics scheduler, input, cameras, weather and clock, AI driver |
-| src/vehicle | Rigid body, tyre model, suspension, engine, gearbox, differential, car data, bodywork |
+| src/vehicle | Rigid body, tyre model, suspension, engine, gearbox, differential, car data. `CarBody.js` and `CarInterior.js` build the cars, `SoftBody.js` is the node-and-beam crash model, `Damage.js` handles panels, glass and wheels |
 | src/tracks | Spline roads, collision world, endless generator, streaming, props, editor, JSON format |
 | src/graphics | Materials, procedural textures, sky and light, post-processing, particles, presets |
 | src/audio | Synthesised engine, tyre and ambient sound, music player, tag reader |

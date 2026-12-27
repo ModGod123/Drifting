@@ -1,0 +1,23 @@
+import * as THREE from 'three';
+import { NX, NY, NZ, COUNT } from './SoftBody.js';
+// Bends every surface of a car by its crash lattice on the graphics card. The lattice is a small 3D texture: xyz displacement, w how crumpled the metal is.
+export class LatticeTexture {
+  constructor(soft) { this.data = new Uint16Array(COUNT * 4); this.tmp = new Float32Array(COUNT * 4); this.tex = new THREE.Data3DTexture(this.data, NX, NY, NZ); Object.assign(this.tex, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); this.tex.needsUpdate = true; this.u = { uLat: { value: this.tex }, uDmg: { value: 0 }, uLo: { value: new THREE.Vector3(...soft.min) }, uSz: { value: new THREE.Vector3(...soft.max).sub(new THREE.Vector3(...soft.min)) } }; }
+  update(soft) { soft.fill(this.tmp); const f = THREE.DataUtils.toHalfFloat, a = this.tmp, d = this.data; for (let i = 0; i < a.length; i++) d[i] = f(a[i]); this.tex.needsUpdate = true; this.u.uDmg.value = soft.any ? 1 : 0; }
+  freeze() { const t = this.tex.clone(); t.image = { ...this.tex.image, data: this.data.slice() }; t.needsUpdate = true; return { ...this.u, uLat: { value: t }, uDmg: { value: this.u.uDmg.value } }; }
+  dispose() { this.tex.dispose(); }
+}
+const HEAD = `uniform highp sampler3D uLat; uniform float uDmg; uniform vec3 uLo, uSz;
+vec4 latAt(vec3 p) { vec3 n = vec3(${NX}., ${NY}., ${NZ}.); return texture(uLat, (clamp((p - uLo) / uSz, 0., 1.) * (n - 1.) + .5) / n); }
+vec3 bendAt(vec3 p, out float w) { vec4 d = latAt(p); w = d.a; float a = d.a * d.a * (3. - 2. * d.a); vec3 q = p * vec3(17., 21., 19.); vec3 c = vec3(sin(q.y + q.z * 1.3), sin(q.x * 1.2 + q.z * .9) + .6 * sin(q.z * 2.7 + q.x), sin(q.x + q.y * 1.4)); return p + d.xyz + c * .013 * a; }
+float gW; vec3 gP; bool gDone = false;`;
+const NRM = `if (uDmg > 0.) { vec3 bn = objectNormal, bt = normalize(abs(bn.y) < .9 ? cross(bn, vec3(0., 1., 0.)) : cross(bn, vec3(1., 0., 0.))), bb = cross(bn, bt); float w1; gP = bendAt(position, gW); gDone = true; if (gW > .002 || dot(gP - position, gP - position) > 1e-7) objectNormal = normalize(cross(bendAt(position + bt * .05, w1) - gP, bendAt(position + bb * .05, w1) - gP)); }`;
+const POS = `if (uDmg > 0.) { if (!gDone) gP = bendAt(position, gW); transformed = gP; }`;
+const NOISE = `varying float vW; varying vec3 vQ; float hs(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); } float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hs(i), hs(i + vec3(1,0,0)), f.x), mix(hs(i + vec3(0,1,0)), hs(i + vec3(1,1,0)), f.x), f.y), mix(mix(hs(i + vec3(0,0,1)), hs(i + vec3(1,0,1)), f.x), mix(hs(i + vec3(0,1,1)), hs(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
+const PAINT = `if (vW > .02) { float n1 = vn(vQ * vec3(14., 95., 14.)), n2 = vn(vQ * vec3(60., 150., 60.)), n3 = vn(vQ * 7.), k = vW * smoothstep(.25, .75, n3), s1 = smoothstep(1.03 - k * .42, 1.12 - k * .42, n1 * .75 + n2 * .4); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .21, .22) * (.5 + n2), s1 * .8); diffuseColor.rgb *= 1. - .22 * vW * n3; }`;
+const GLASS = `if (vW > .05) { vec3 g = vQ * 13.; vec3 i = floor(g); float a = 9., b = 9.; for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) { vec3 o = i + vec3(x, y, z), c = o + vec3(hs(o), hs(o + 7.), hs(o + 13.)); float d = distance(c, g); if (d < a) { b = a; a = d; } else if (d < b) b = d; } float cr = (1. - smoothstep(0., .03, b - a)) * smoothstep(.05, .3, vW); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.75, .8, .82), cr); diffuseColor.a = clamp(diffuseColor.a + cr * .5 + vW * .1, 0., 1.); }`;
+export function bendable(mat, u, kind = '') { // kind: paint scratches, glass cracks
+  mat.userData.bend = kind || 'plain'; mat.onBeforeCompile = s => { Object.assign(s.uniforms, u); const v = kind ? 'varying float vW; varying vec3 vQ;\n' : ''; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + v + HEAD).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + NRM).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + POS + (kind ? ' vQ = position; vW = uDmg > 0. ? gW : 0.;' : '')); if (kind) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE).replace('#include <map_fragment>', '#include <map_fragment>\n' + (kind === 'glass' ? GLASS : PAINT)); };
+  mat.customProgramCacheKey = () => 'bend-' + (kind || 'plain'); return mat;
+}
+export const bendDepth = u => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); m.userData.own = 1; return bendable(m, u); };

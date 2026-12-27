@@ -57,6 +57,6 @@ export class LightingManager {
     // environment probe
     const key = [Math.round(this.el * 2.5), Math.round(cov * 14), Math.round(wx.fog * 14), this.golden].join(); this.envT -= dt; if (key !== this.envKey && this.envT <= 0) { this.envKey = key; this.envT = 0.7; const o = this.env; this.env = this.pm.fromScene(this.envScene, 0, 0.1, 10); this.scene.environment = this.env.texture; o?.dispose(); }
   }
-  headlights(v, on) { const [l, r] = this.heads; for (const [i, s] of [l, r].entries()) { s.intensity = on ? 260 * (1 - v.damage.front * 0.6) : 0; if (!on) continue; const p = v.lightPos, d = i ? -1 : 1; s.position.set(p.headX * d, p.headY - v.phys.cgh, p.headZ + 0.1).applyMatrix4(v.root.matrixWorld); s.target.position.set(p.headX * d * 1.6, -2.6 - v.phys.cgh * 0, p.headZ + 26).applyMatrix4(v.root.matrixWorld); s.color.set(v.cfg.look.beam); } }
+  headlights(v, on) { const [l, r] = this.heads; for (const [i, s] of [l, r].entries()) { s.intensity = on && !v.dmg?.gone.has(i ? 'lampR' : 'lampL') ? 260 : 0; if (!on) continue; const p = v.lightPos, d = i ? -1 : 1; s.position.set(p.headX * d, p.headY - v.phys.cgh, p.headZ + 0.1).applyMatrix4(v.root.matrixWorld); s.target.position.set(p.headX * d * 1.6, -2.6 - v.phys.cgh * 0, p.headZ + 26).applyMatrix4(v.root.matrixWorld); s.color.set(v.cfg.look.beam); } }
 }
 const V0 = new THREE.Vector3(), R0 = new THREE.Vector3(), U0 = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);

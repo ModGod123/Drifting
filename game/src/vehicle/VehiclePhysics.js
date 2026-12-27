@@ -36,7 +36,7 @@ export class VehiclePhysics {
       const rad = t['rimD' + k] * 0.0127 + t['tireW' + k] * 0.001 * t['aspect' + k] / 100;
       w.r = rad; w.I = 0.55 + 1.5 * (t['rimD' + k] / 18) ** 2 * (t['tireW' + k] / 245) * 0.75;
       const track = spec.track + t['offset' + k] * 0.002;
-      w.x = side * track / 2; w.z = f ? this.a : -this.b;
+      w.x = w.x0 = side * track / 2; w.z = w.z0 = f ? this.a : -this.b;
       const fz = m * G * (f ? this.b : this.a) / L / 2;
       const ride = 0.30 + t['ride' + k] / 1000;                   // tuning value is mm above/below stock clearance
       w.hy = (spec.body?.wr || 0.317) + 0.30 - this.cgh;                             // hardpoint height in body frame
@@ -55,6 +55,7 @@ export class VehiclePhysics {
     for (const w of this.wheels) { w.w = speed / w.r; w.tire.ux = w.tire.uy = 0; }
     this.speed = Math.abs(speed); this.still = 0; this.steer = 0; this.gearbox.gear = this.gearbox.next = 1; this.gearbox.engage = 1; this.gearbox.timer = 0; this.engine.w = 95; this.beta = 0; this.beta0 = 0; this.betaRate = 0;
   }
+  mend() { for (const w of this.wheels) { w.off = false; w.hurt = 0; w.bend = 0; w.x = w.x0; w.z = w.z0; } this.align = 0; this.engine.health = 1; this.soft?.reset(); }
   freshTires() { for (const w of this.wheels) { w.tire.temp = Math.max(this.assist.ambient, w.tire.c.tOpt > 86 ? w.tire.c.tOpt * 0.85 : 45); w.tire.wear = 0; } }
   axes() {
     const [x, y, z, w] = this.q;
@@ -92,6 +93,7 @@ export class VehiclePhysics {
       W[0].steer = lerp(d, fix(il), t.ackermann); W[1].steer = lerp(d, fix(ir), t.ackermann);
     } else W[0].steer = W[1].steer = d;
     W[0].steer -= W[0].toe; W[1].steer += W[1].toe; W[2].steer = -W[2].toe; W[3].steer = W[3].toe;   // positive toe = toe-in
+    for (const w of W) if (w.bend) w.steer += w.bend;
   }
   autoReverse() { // automatic box: brake pedal becomes reverse once stopped
     const gb = this.gearbox, inp = this.in, vz = dot(this.v, this.Z);
@@ -122,7 +124,7 @@ export class VehiclePhysics {
       w.cp[0] = gx - p[0]; w.cp[1] = w.g.h - p[1]; w.cp[2] = gz - p[2];
       this.pointVel(w.cp, _pv);
       w.vn = _pv[0] * w.g.nx + _pv[1] * w.g.ny + _pv[2] * w.g.nz; w.vel3 ||= [0, 0, 0]; w.vel3[0] = _pv[0]; w.vel3[1] = _pv[1]; w.vel3[2] = _pv[2];
-      w.newLen = len;
+      w.newLen = w.off ? 9 : len; // a wheel that has been torn off carries nothing
     }
     for (let ax = 0; ax < 2; ax++) {
       const a = W[ax * 2], b = W[ax * 2 + 1], ca = Math.max(0, a.sus.L0 - a.newLen), cb = Math.max(0, b.sus.L0 - b.newLen), arb = this.arb[ax] * (ca - cb);
@@ -142,12 +144,12 @@ export class VehiclePhysics {
       // inclination of the wheel top toward +X (left), static negative camber leans tops inward
       const incl = w.camber * w.side + caster - roll * 0.35;
       w.incl = incl;
-      const mu = w.tire.gripFactor(s, g.wet, g.grip, Math.abs(Vx), g.puddle);
+      const mu = w.tire.gripFactor(s, g.wet, g.grip, Math.abs(Vx), g.puddle) * (1 - (w.hurt || 0) * 0.55);
       w.Vx = Vx; w.Vy = Vy; w.fdir = f;
       w.tire.update(dt, Vx, Vy, w.w * w.r, w.fz, mu, incl);
       if (w.fz > 0) {
         grounded++;
-        const { fx, fy } = w.tire, r = w.cp, rr = w.fz * (0.012 + s.loose * 0.045) * clamp(Vx, -1, 1);
+        const { fx, fy } = w.tire, r = w.cp, rr = w.fz * (0.012 + s.loose * 0.045 + (w.hurt || 0) * 0.09) * clamp(Vx, -1, 1);
         this.addForce([n[0] * w.fz + f[0] * (fx - rr), n[1] * w.fz + f[1] * (fx - rr), n[2] * w.fz + f[2] * (fx - rr)], r);
         this.addForce([l[0] * fy, l[1] * fy, l[2] * fy], [r[0] + Y[0] * this.rc, r[1] + Y[1] * this.rc, r[2] + Y[2] * this.rc]);
       }
@@ -206,6 +208,7 @@ export class VehiclePhysics {
       if (d > 0) {
         this.pointVel(r, _pv); const vn = _pv[1], N = Math.max(0, d * 90000 - vn * 5000), hv = Math.hypot(_pv[0], _pv[2]) + 0.1;
         this.addForce([-_pv[0] / hv * N * 0.35, N, -_pv[2] / hv * N * 0.35], [r[0], r[1], r[2]]);
+        const S = this.soft; if (top && S?.on && vn < -0.6) { const x = lx * 0.75 - S.off[0], y2 = ly - S.off[1], z2 = lz - S.off[2], c = S.depth(x, y2, z2); if (N * S.sens > 26000 && c < 0.32) { const a = Math.min(0.02, -vn * dt * 0.8); S.push(x, y2, z2, X[1] * a, Y[1] * a, Z[1] * a, 0.75, 2); } }
         if (N > 9000 && q > 6) this.impacts.push({ x: p[0] + r[0], y: g.h, z: p[2] + r[2], j: N * 0.03, scrape: true, local: [lx, ly, lz] });
       }
     }

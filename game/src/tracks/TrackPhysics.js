@@ -1,3 +1,4 @@
+import { STEP } from '../vehicle/VehiclePhysics.js';
 import { clamp, lerp, smooth } from '../core/util.js';
 import { ENVS } from './Environments.js';
 import { surfIndex, SURFACES } from '../vehicle/TireModel.js';
@@ -107,29 +108,32 @@ export class TrackPhysics {
   // rigid contacts against barriers and solid props
   collide(car) {
     if (car.speed < 0.05 && !car.forceCollide) return;
-    const { p, X, Z, half, zc } = car;
-    for (let i = 0; i < 8; i++) {
-      const sx = PTS[i][0] * half[0], sz = PTS[i][1] * half[2] + zc, x = p[0] + X[0] * sx + Z[0] * sz, z = p[2] + X[2] * sx + Z[2] * sz, y = p[1] + X[1] * sx + Z[1] * sz;
-      const n = this.nearest(x, z, y, _near, 3);
+    const { p, X, Y, Z, half, zc } = car, S = car.soft?.on ? car.soft : null, reach = half[2] + 1.2, mid = this.nearest(p[0], p[2], p[1], _near, 3), rails = !mid || Math.abs(mid.lat) + reach > mid.hw + mid.s.sh - 0.15, N = _list; N.length = 0;
+    for (let i = -1; i < 2; i += 2) for (let j = -1; j < 2; j += 2) { const c = this.solids.get(key(Math.floor((p[0] + i * reach) / 20), Math.floor((p[2] + j * reach) / 20))); if (c) for (const o of c) { const r = (o.r || Math.hypot(o.hx, o.hz)) + reach; if ((o.x - p[0]) ** 2 + (o.z - p[2]) ** 2 < r * r && !N.includes(o)) N.push(o); } }
+    if (rails || N.length) for (let i = 0, C = S ? S.probes.length : 8; i < C; i++) { // with crash damage on, the points follow the bent outline of the car
+      let sx, sy = 0, sz; if (S) { const q = S.probes[i], d = S.disp(q[0], q[1], q[2], _d); sx = q[0] + S.off[0] + d[0]; sy = q[1] + S.off[1]; sz = q[2] + S.off[2] + d[2]; } else { sx = PTS[i][0] * half[0]; sz = PTS[i][1] * half[2] + zc; }
+      const x = p[0] + X[0] * sx + Y[0] * sy + Z[0] * sz, z = p[2] + X[2] * sx + Y[2] * sy + Z[2] * sz, y = p[1] + X[1] * sx + Z[1] * sz;
+      const n = rails && this.nearest(x, z, y, _near, 3);
       if (n) {
         const s = n.s, off = n.hw + s.sh - 0.15, side = n.lat > 0 ? 1 : -1, type = side > 0 ? s.bl : s.br, pen = Math.abs(n.lat) - off;
-        if (type && pen > 0 && pen < 2.2 && y - n.y < 1.5) this.hit(car, x, y, z, -side * s.nx, -side * s.nz, pen, type === 3 ? 'tyre' : type === 2 ? 'wall' : 'rail', [sx, 0, sz]);
+        if (type && pen > 0 && pen < 2.2 && y - n.y < 1.5) this.hit(car, x, y, z, -side * s.nx, -side * s.nz, pen, type === 3 ? 'tyre' : type === 2 ? 'wall' : 'rail', [sx, 0, sz], S?.probes[i]);
       }
-      const c = this.solids.get(key(Math.floor(x / 20), Math.floor(z / 20)));
-      if (c) for (const o of c) {
+      for (const o of N) {
         if (y > o.y1 || y < o.y0 - 1) continue;
         const dx = x - o.x, dz = z - o.z;
-        if (o.r) { const d = Math.hypot(dx, dz); if (d < o.r) this.hit(car, x, y, z, dx / (d || 1), dz / (d || 1), o.r - d, o.kind || 'solid', [sx, 0, sz]); }
+        if (o.r) { if (S && o.r < 0.9) continue; const d = Math.hypot(dx, dz); if (d < o.r) this.hit(car, x, y, z, dx / (d || 1), dz / (d || 1), o.r - d, o.kind || 'solid', [sx, 0, sz], S?.probes[i]); }
         else { const lx = dx * o.c - dz * o.sn, lz = dx * o.sn + dz * o.c, px = o.hx - Math.abs(lx), pz = o.hz - Math.abs(lz);
-          if (px > 0 && pz > 0) { const ax = px < pz, sg = Math.sign(ax ? lx : lz) || 1, nx = ax ? sg * o.c : sg * o.sn, nz = ax ? -sg * o.sn : sg * o.c; this.hit(car, x, y, z, nx, nz, Math.min(px, pz, 0.6), o.kind || 'solid', [sx, 0, sz]); } }
+          if (px > 0 && pz > 0) { const ax = px < pz, sg = Math.sign(ax ? lx : lz) || 1, nx = ax ? sg * o.c : sg * o.sn, nz = ax ? -sg * o.sn : sg * o.c; this.hit(car, x, y, z, nx, nz, Math.min(px, pz, 0.6), o.kind || 'solid', [sx, 0, sz], S?.probes[i]); } }
       }
     }
     // slim posts between body sample points
-    const c = this.solids.get(key(Math.floor(p[0] / 20), Math.floor(p[2] / 20)));
-    if (c) for (const o of c) if (o.r && o.r < 0.9) {
+    for (const o of N) if (o.r && o.r < 0.9) {
       const dx = o.x - p[0], dz = o.z - p[2], lx = dx * X[0] + dz * X[2], lz = dx * Z[0] + dz * Z[2] - zc, px = half[0] + o.r - Math.abs(lx), pz = half[2] + o.r - Math.abs(lz);
-      if (px > 0 && pz > 0 && p[1] < o.y1) { const ax = px < pz, sg = -Math.sign(ax ? lx : lz), A = ax ? X : Z; this.hit(car, o.x, p[1], o.z, A[0] * sg, A[2] * sg, Math.min(px, pz, 0.5), o.kind || 'post', [clamp(lx, -half[0], half[0]), 0, clamp(lz, -half[2], half[2]) + zc]); }
+      if (px > 0 && pz > 0 && p[1] < o.y1) { const loc = [clamp(lx, -half[0], half[0]), 0, clamp(lz, -half[2], half[2]) + zc]; let pr = null, cut = 0, ax = px < pz;
+        if (S) { const ex = Math.sign(lx) * half[0], ez = Math.sign(lz) * half[2] + zc, dX = Math.abs(S.disp(ex, 0.45, lz + zc - S.off[2], _d)[0]), dZ = Math.abs(S.disp(lx, 0.45, ez - S.off[2], _d)[2]); ax = px - dX < pz - dZ; cut = ax ? dX : dZ; pr = ax ? [ex, 0.45, lz + zc - S.off[2]] : [lx, 0.45, ez - S.off[2]]; pr[4] = 1; }
+        const pen = (ax ? px : pz) - cut; if (pen > 0) { const sg = -Math.sign(ax ? lx : lz), A = ax ? X : Z; this.hit(car, o.x, p[1], o.z, A[0] * sg, A[2] * sg, S ? Math.min(pen, 0.5) : Math.min(px, pz, 0.5), o.kind || 'post', loc, pr); } }
     }
+    if (S) S.relax(2);
     for (const k of this.cones) { // knockable cones
       if (k.vx * k.vx + k.vz * k.vz > 60) continue;
       const dx = k.x - p[0], dz = k.z - p[2]; if (dx * dx + dz * dz > 12) continue;
@@ -137,20 +141,26 @@ export class TrackPhysics {
       if (Math.abs(lx) < half[0] + 0.15 && Math.abs(lz) < half[2] + 0.15) { k.vx = car.v[0] * 1.15 + (Math.random() - 0.5) * 3; k.vz = car.v[2] * 1.15 + (Math.random() - 0.5) * 3; k.vy = 2 + car.speed * 0.15; k.spin = 8; k.live = 1; car.impacts.push({ x: k.x, y: p[1], z: k.z, j: 60, kind: 'cone', local: [lx, 0, lz] }); }
     }
   }
-  hit(car, x, y, z, nx, nz, pen, kind, local) {
-    const r = [x - car.p[0], y - car.p[1], z - car.p[2]]; r[1] = clamp(r[1], -0.12, 0.12);
-    const n = [nx, 0, nz], v = car.pointVel(r, [0, 0, 0]), vn = v[0] * nx + v[2] * nz;
-    car.p[0] += nx * pen * 0.35; car.p[2] += nz * pen * 0.35;
-    if (vn >= 0) return;
-    const e = kind === 'tyre' ? 0.05 : kind === 'rail' ? 0.12 : 0.18, M = car.effMass(r, n), j = -(1 + (vn < -1.5 ? e : 0)) * vn * M;
+  hit(car, x, y, z, nx, nz, pen, kind, local, probe) {
+    const r = [x - car.p[0], y - car.p[1], z - car.p[2]]; r[1] = clamp(r[1], -0.12, 0.12); const S = probe && car.soft?.on ? car.soft : null;
+    const n = [nx, 0, nz], v = car.pointVel(r, [0, 0, 0]), vn = v[0] * nx + v[2] * nz, fix = S ? Math.min(pen * 0.35, 0.012) : pen * 0.35;
+    if (vn >= 0) { car.p[0] += nx * fix; car.p[2] += nz * fix; return; }
+    const e = kind === 'tyre' ? 0.05 : kind === 'rail' ? 0.12 : S ? 0.08 : 0.18, M = car.effMass(r, n); let j = -(1 + (vn < -1.5 ? e : 0)) * vn * M, bent = 0;
+    if (S) { // the push cannot exceed what the metal, or the barrier, can take
+      const { X, Y, Z } = car, lx = nx * X[0] + nz * X[2], ly = nx * Y[0] + nz * Y[2], lz = nx * Z[0] + nz * Z[2], pole = probe[4] === 1, own = S.strength(probe[0], probe[1], probe[2], lx, lz) * (pole ? 2.6 : 1), give = kind === 'tyre' ? pen < 0.6 ? 7000 + pen * 26000 : 1e9 : kind === 'rail' && pen < 0.12 ? 34000 : 1e9, cap = Math.min(own, give) * STEP;
+      if (j > cap) { j = cap; if (own <= give) { bent = Math.min(pen, 0.14); S.push(probe[0], probe[1], probe[2], lx * bent, ly * bent, lz * bent, pole ? 0.33 : 0.38, kind === 'rail' || kind === 'tyre' ? 0 : 1); S.energy += j * -vn; } } else { car.p[0] += nx * fix; car.p[2] += nz * fix; }
+    } else { car.p[0] += nx * fix; car.p[2] += nz * fix; }
     car.impulse([nx * j, 0, nz * j], r);
-    let tx = v[0] - vn * nx, tz = v[2] - vn * nz; const vt = Math.hypot(tx, v[1] * 0, tz);
-    if (vt > 0.05) { tx /= vt; tz /= vt; const mu = kind === 'tyre' ? 0.55 : 0.22, jt = Math.min(mu * j, vt * car.effMass(r, [tx, 0, tz])); car.impulse([-tx * jt, 0, -tz * jt], r); }
-    car.impacts.push({ x, y, z, nx, nz, j, vn: -vn, vt, kind, local });
+    let tx = v[0] - vn * nx, tz = v[2] - vn * nz, ty = bent ? v[1] : 0; const vt = Math.hypot(tx, tz), va = Math.hypot(tx, ty, tz); // folded metal digs in and also stops the car riding up
+    if (va > 0.05) { tx /= va; ty /= va; tz /= va; const mu = kind === 'tyre' ? 0.55 : bent ? 0.45 : 0.22, jt = Math.min(mu * j, va * car.effMass(r, [tx, ty, tz])); car.impulse([-tx * jt, -ty * jt, -tz * jt], r); }
+    if (bent) { const k = 1 - Math.min(0.03, j / car.m * 0.05); car.o[0] *= k; car.o[2] *= k; }
+    note(car, { x, y, z, nx, nz, j, vn: -vn, vt, kind, local, bent });
   }
 }
+// one report per obstacle type and frame, placed at the hardest contact
+export function note(car, i) { const o = car.impacts.find(q => q.kind === i.kind && !q.scrape); if (!o) return car.impacts.push(i); const j = o.j + i.j, bent = o.bent + i.bent, vt = Math.max(o.vt, i.vt); if (i.vn > o.vn) Object.assign(o, i); o.j = j; o.bent = bent; o.vt = vt; }
 const PTS = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0.35], [-1, 0.35], [1, -0.35], [-1, -0.35]];
-const _near = {}, _n2 = {}, _h = {}, R = [];
+const _list = [], _d = [0, 0, 0]; const _near = {}, _n2 = {}, _h = {}, R = [];
 export const puddle = (x, z) => smooth(0.45, 1.25, Math.sin(x * 0.31 + Math.sin(z * 0.17) * 2) * Math.sin(z * 0.27 + Math.sin(x * 0.13) * 2) + 0.3 * Math.sin(x * 0.9) * Math.sin(z * 0.8));
 export function padEdge(p, x, z) { const dx = x - p.x, dz = z - p.z, lx = Math.abs(dx * p.c - dz * p.sn) - p.w / 2, lz = Math.abs(dx * p.sn + dz * p.c) - p.d / 2; return lx > 0 && lz > 0 ? Math.hypot(lx, lz) : Math.max(lx, lz); }
 function project(s, x, z, o) {
