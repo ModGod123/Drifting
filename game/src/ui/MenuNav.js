@@ -1,0 +1,16 @@
+// Moves the focus around any menu with the arrow keys or a controller, by position on screen.
+const SEL = 'button:not(:disabled),input:not(:disabled),select,textarea,summary,a[href]';
+export class MenuNav {
+  constructor(ui) { this.ui = ui; this.prev = {}; this.hold = 0; addEventListener('keydown', e => { const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key]; if (!d || e.altKey || e.ctrlKey || e.metaKey || !this.open || this.ui.game.input.capture) return; const a = document.activeElement, t = a?.type; if (a?.tagName === 'TEXTAREA' || a?.tagName === 'SELECT' || (a?.tagName === 'INPUT' && !['checkbox', 'button', 'color'].includes(t) && (d[0] || t !== 'range' && t !== 'text'))) return; e.preventDefault(); this.move(...d); }); }
+  get root() { return document.querySelector('dialog[open]') || (this.ui.shell.hidden ? null : this.ui.shell); }
+  get open() { return !!this.root; }
+  move(dx, dy) {
+    const all = [...this.root.querySelectorAll(SEL)].filter(e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden'), a = document.activeElement; if (!all.includes(a)) { (this.root.querySelector('.bd, .btn.pri, [aria-current]') || all[0])?.focus(); return; } const R = a.getBoundingClientRect(), cx = R.left + R.width / 2, cy = R.top + R.height / 2; let best = null, bs = 1e9;
+    for (const e of all) { if (e === a) continue; const r = e.getBoundingClientRect(), gap = dx ? (dx > 0 ? r.left - R.right : R.left - r.right) : (dy > 0 ? r.top - R.bottom : R.top - r.bottom); if (gap < -6) continue; const off = dx ? Math.max(0, Math.max(r.top - R.bottom, R.top - r.bottom)) + Math.abs(r.top + r.height / 2 - cy) * 0.3 : Math.max(0, Math.max(r.left - R.right, R.left - r.right)) + Math.abs(r.left + r.width / 2 - cx) * 0.3, s = Math.max(0, gap) + off * (dx ? 4 : 2); if (s < bs) { bs = s; best = e; } } if (best) { best.focus(); best.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+  tick(dt) { // controller: d-pad or stick moves, A presses, B goes back, bumpers change section
+    if (!this.open) return; const g = this.ui.game.input.pad?.(); if (!g) return; const b = i => !!g.buttons[i]?.pressed, on = i => { const p = b(i), n = p && !this.prev[i]; this.prev[i] = p; return n; }, a = document.activeElement; let dx = (b(15) || g.axes[0] > 0.6) - (b(14) || g.axes[0] < -0.6), dy = (b(13) || g.axes[1] > 0.6) - (b(12) || g.axes[1] < -0.6);
+    if (dx || dy) { if (this.hold <= 0) { if (dx && a?.type === 'range') { a.value = +a.value + dx * (a.step === 'any' ? 1 : +a.step || 1) * Math.max(1, Math.round((a.max - a.min) / (+a.step || 1) / 40)); a.dispatchEvent(new Event('input', { bubbles: true })); } else if (dx && a?.tagName === 'SELECT') { a.selectedIndex = Math.max(0, Math.min(a.options.length - 1, a.selectedIndex + dx)); a.dispatchEvent(new Event('change', { bubbles: true })); } else this.move(dy ? 0 : dx, dy); this.hold = this.rep ? 0.11 : 0.36; this.rep = 1; } this.hold -= dt; } else { this.hold = 0; this.rep = 0; }
+    if (on(0)) a?.click?.(); if (on(1)) { const d = document.querySelector('dialog[open]'); d ? d.close() : this.ui.esc(); } if (on(9)) this.ui.esc(); const s = on(5) - on(4); if (s) { const n = [...this.ui.nav.querySelectorAll('.nv button')], i = n.findIndex(e => e.getAttribute('aria-current')); n[(i + s + n.length) % n.length]?.click(); }
+  }
+}
