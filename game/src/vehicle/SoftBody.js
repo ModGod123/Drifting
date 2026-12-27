@@ -17,7 +17,7 @@ export class SoftBody {
     this.reset();
   }
   setMass(m) { this.f0 = 72000 * m / 1240; }
-  reset() { this.r.set(this.r0); this.w.fill(0); this.dirty = true; this.max3 = 0; this.any = false; this.energy = 0; }
+  reset() { this.r.set(this.r0); this.w.fill(0); this.dirty = true; this.max3 = 0; this.any = false; this.energy = 0; this.stamp = -Math.random(); }
   // displacement of any point of the car, in body coordinates
   disp(x, y, z, o = [0, 0, 0]) {
     if (!this.any) { o[0] = o[1] = o[2] = 0; return o; } const { min, step, r, r0 } = this, fx = clamp((x - min[0]) / step[0], 0, NX - 1.001), fy = clamp((y - min[1]) / step[1], 0, NY - 1.001), fz = clamp((z - min[2]) / step[2], 0, NZ - 1.001), i = fx | 0, j = fy | 0, k = fz | 0, u = fx - i, v = fy - j, w = fz - k; o[0] = o[1] = o[2] = 0;

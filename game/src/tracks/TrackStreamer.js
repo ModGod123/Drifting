@@ -39,25 +39,36 @@ class Tile {
   dispose() { this.group.removeFromParent(); this.geo.dispose(); if (this.inst) disposeInstances(this.inst); this.w.removeSolids(this.owner); }
 }
 export class TrackStreamer {
-  constructor(scene, world) { this.scene = scene; this.world = world; this.root = new THREE.Group(); scene.add(this.root); this.tiles = new Map(); this.opt = { view: 520, density: 1, grass: 1, lod: 1 }; this.dirty = new Set(); this.chunks = []; this.gen = null; this.uid = 0; }
-  reset() { for (const t of this.tiles.values()) t.dispose(); this.tiles.clear(); this.chunks.forEach(c => c.dispose()); this.chunks = []; this.gen = null; this.dirty.clear(); this.carry = null; if (this.sea) { this.sea.removeFromParent(); this.sea.geometry.dispose(); this.sea = null; } }
+  constructor(scene, world) { this.scene = scene; this.world = world; this.root = new THREE.Group(); scene.add(this.root); this.tiles = new Map(); this.opt = { view: 520, density: 1, grass: 1, lod: 1 }; this.dirty = new Set(); this.chunks = []; this.gen = null; this.uid = 0; this.tape = []; this.shown = null; }
+  reset() { for (const t of this.tiles.values()) t.dispose(); this.tiles.clear(); this.chunks.forEach(c => c.dispose()); this.shown?.forEach(e => { if (!e.live) e.chunk?.dispose(); }); this.shown = null; this.tape = []; this.chunks = []; this.gen = null; this.dirty.clear(); this.carry = null; if (this.sea) { this.sea.removeFromParent(); this.sea.geometry.dispose(); this.sea = null; } }
   begin(env, gen) {
     this.env = env; this.gen = gen || null; const E = ENVS[env];
     if (E.sea != null) { this.sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 1, 1).rotateX(-Math.PI / 2), waterMaterial()); this.sea.position.y = E.sea; this.sea.receiveShadow = false; this.root.add(this.sea); }
     if (gen) this.extend(0, 1e9);
   }
-  get lamps() { return this._l ||= this.chunks.flatMap(c => c.lamps); }
+  get lamps() { return this._l ||= (this.shown ? this.shown.map(e => e.chunk) : this.chunks).flatMap(c => c.lamps); }
   extend(playerS, budget = 1) { // endless road: ~640 m ahead, ~260 m kept behind, one 64 m piece per call
     const g = this.gen; let built = 0;
     while (g.s < playerS + 640 && built < budget) {
       const S = this.carry ? [this.carry] : []; while (S.length < 33) S.push(g.next()); this.carry = S[32];
       const fresh = S.slice(this.chunks.length ? 1 : 0); this.world.addSamples(fresh);
-      const c = new RoadChunk(S, this.world, { env: this.env, order: 0, owner: 'r' + this.uid++ }); c.samples = S.slice(0, 32); c.s1 = S[32].s; this.root.add(c.group); this.chunks.push(c); built++; this._l = null;
+      const c = new RoadChunk(S, this.world, { env: this.env, order: 0, owner: 'r' + this.uid++ }); c.samples = S.slice(0, 32); c.s1 = S[32].s; this.root.add(c.group); this.chunks.push(c); built++; this._l = null; this.tape.push({ S, s0: S[0].s, s1: c.s1, chunk: c, live: true }); if (this.tape.length > 340) this.tape.shift();
       if (budget < 100) for (const s of fresh) if ((s.s / 2 | 0) % 8 === 0) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = Math.floor((s.x + i * 60) / TILE) + ',' + Math.floor((s.z + j * 60) / TILE); if (this.tiles.has(k)) this.dirty.add(k); }
     }
-    while (this.chunks.length && this.chunks[0].s1 < playerS - 260) { const c = this.chunks.shift(); c.dispose(); const set = new Set(c.samples); this.world.removeSamples(set); g.drop(c.samples.length); this._l = null; }
+    while (this.chunks.length && this.chunks[0].s1 < playerS - 260) { const c = this.chunks.shift(), e = this.tape.find(q => q.chunk === c); if (e) { e.chunk = null; e.live = false; } c.dispose(); const set = new Set(c.samples); this.world.removeSamples(set); g.drop(c.samples.length); this._l = null; }
     return built;
   }
+  // replays: put back the stretch of endless road that was there at distance s. Every piece built is remembered on a tape
+  seek(s, jump) {
+    if (!this.gen) return; const w = this.world, E = this.tape.filter(e => e.s1 > s - 260 && e.s0 < s + 470), old = this.shown || []; if (!E.length || this.shown && E[0] === old[0] && E.at(-1) === old.at(-1)) return;
+    if (!this.shown) for (const c of this.chunks) c.group.visible = false; const added = E.filter(e => !old.includes(e)); for (const e of old) if (!E.includes(e)) { if (e.live) e.chunk.group.visible = false; else { e.chunk.dispose(); e.chunk = null; } }
+    w.cells.clear(); w.count = 0; for (const e of E) { for (let i = 1; i < e.S.length; i++) { e.S[i].prev = e.S[i - 1]; e.S[i - 1].next = e.S[i]; } w.addSamples(e.S.slice(0, 32)); } w.addSamples([E.at(-1).S[32]]);
+    for (const e of added) { if (e.live) e.chunk.group.visible = true; else { e.chunk = new RoadChunk(e.S, w, { env: this.env, order: 0, owner: 'p' + this.uid++ }); this.root.add(e.chunk.group); } this.touch(e.S); } this.shown = E; this._l = null; return added.length;
+  }
+  unseek() { // back to the live road
+    if (!this.shown) return; for (const e of this.shown) if (!e.live) { e.chunk.dispose(); e.chunk = null; } this.shown = null; this._l = null; const w = this.world, g = this.gen; w.cells.clear(); w.count = 0; for (const c of this.chunks) { c.group.visible = true; w.addSamples(c.samples); this.touch(c.samples); } if (this.carry) w.addSamples([this.carry]); if (g.live[0]) g.live[0].prev = null;
+  }
+  touch(S) { for (let q = 0; q < S.length; q += 8) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = Math.floor((S[q].x + i * 60) / TILE) + ',' + Math.floor((S[q].z + j * 60) / TILE); if (this.tiles.has(k)) this.dirty.add(k); } }
   update(x, z, all) {
     const V = this.opt.view, r = Math.ceil(V / TILE), ci = Math.floor(x / TILE), cj = Math.floor(z / TILE); let budget = all ? 1e9 : 1;
     if (this.sea) this.sea.position.set(x, this.sea.position.y, z);

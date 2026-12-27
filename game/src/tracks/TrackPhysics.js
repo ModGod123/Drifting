@@ -30,6 +30,7 @@ export class TrackPhysics {
     for (let i = Math.floor((o.x - R) / 20); i <= Math.floor((o.x + R) / 20); i++) for (let j = Math.floor((o.z - R) / 20); j <= Math.floor((o.z + R) / 20); j++) { const k = key(i, j); let c = this.solids.get(k); if (!c) this.solids.set(k, c = []); c.push(o); }
   }
   removeSolids(owner) { for (const [k, c] of this.solids) { const f = c.filter(o => o.owner !== owner); if (f.length) this.solids.set(k, f); else this.solids.delete(k); } }
+  solidsAt(x, z) { return this.solids.get(key(Math.floor(x / 20), Math.floor(z / 20))); }
   // nearest road centre line; returns {s,lat,t,edge} reused object
   nearest(x, z, y, out = _near, maxDy = 6) {
     const c = this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); out.s = null; if (!c) return null;
