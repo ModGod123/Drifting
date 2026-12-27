@@ -4,7 +4,7 @@ import { maps, leafTexture } from './TextureGenerator.js';
 export const G = {
   uTime: { value: 0 }, uWet: { value: 0 }, uPuddle: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uSSS: { value: 1 }, uRain: { value: 0 }, uWind: { value: 0.3 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
-  uPrevCol: { value: null }, uPrevDepth: { value: null }, uPrevVP: { value: new THREE.Matrix4() }, uPrevNF: { value: new THREE.Vector2(0.1, 1000) }, uSSR: { value: 0 },
+  uPrevCol: { value: null }, uPrevDepth: { value: null }, uPrevVP: { value: new THREE.Matrix4() }, uPrevNF: { value: new THREE.Vector2(0.1, 1000) }, uSSR: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
 };
 const NOISE = `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -66,7 +66,7 @@ diffuseColor.rgb*=1.-${loose ? '.4' : '.5'}*gWet*(1.-gPud*.3);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor=roughness*gOrm.g;roughnessFactor=mix(roughnessFactor,.55,gPaint*.6);roughnessFactor=mix(roughnessFactor,.7,gSnow);roughnessFactor=mix(roughnessFactor,${loose ? '.62' : '.3+.18*gOrm.a'},gWet*.85);roughnessFactor=mix(roughnessFactor,.045,gPud);`)
       .replace('#include <normal_fragment_maps>', `
 vec3 nT=texture2D(normalMap,gUv).xyz*2.-1.;${extra && name === 'grass' ? 'nT=mix(nT,texture2D(uNrm2,gUv*.8).xyz*2.-1.,gMix);' : ''}nT.xy*=normalScale*(1.-.75*far)*(1.-.45*gWet)*(1.-gPud)*(1.-.6*gSnow);
-if(uRain>.02&&gWet>.2){vec2 rp=vWP.xz*3.2;vec2 ci=floor(rp);for(int a=0;a<2;a++){vec2 c=ci+vec2(a,a);float r=h21(c),tt=fract(uTime*1.3+r);vec2 o=c+.5+.3*vec2(sin(r*40.),cos(r*70.))-rp;float dd=length(o);nT.xy+=normalize(o+1e-4)*sin((dd-tt*.8)*28.)*smoothstep(.12,0.,abs(dd-tt*.8))*(1.-tt)*.35*uRain*(.25+gPud)*(1.-far);}}
+if(uRain>.02&&gWet>.2){for(int a=0;a<3;a++){vec2 rp=vWP.xz*(3.1+2.3*float(a))+float(a)*7.3;vec2 c=floor(rp);float r=h21(c),tt=fract(uTime*(1.25+.3*float(a))+r);vec2 o=c+.5+.3*vec2(sin(r*40.),cos(r*70.))-rp;float dd=length(o);nT.xy+=normalize(o+1e-4)*sin((dd-tt*.62)*34.)*smoothstep(.13,0.,abs(dd-tt*.62))*(1.-tt)*.6*uRain*(.3+gPud)*(1.-far);}}
 vec3 wT=normalize(cross(vec3(0.,0.,1.),vWN)),wB=cross(vWN,wT);${kind === 'terrain' ? 'wT=normalize(cross(vWN,vec3(0.,0.,1.)));wB=cross(wT,vWN);' : ''}
 vec3 wN=normalize(vWN*nT.z+wT*nT.x+wB*nT.y);normal=normalize((viewMatrix*vec4(wN,0.)).xyz);`)
       .replace('#include <aomap_fragment>', `float aoT=mix(gOrm.r,1.,max(gPud,far*.5));reflectedLight.indirectDiffuse*=aoT;`)
