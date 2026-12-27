@@ -1,0 +1,7 @@
+import { h, slider, choice, toggle, group } from './dom.js';
+import { GFX, GFX_PRESETS } from '../graphics/GraphicsManager.js';
+export function graphicsPanel(ui) {
+  const G = ui.game, g = G.gfx, s = g.s, root = h('div'), names = { potato: 'Potato', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', cinematic: 'Cinematic', custom: 'Custom' }, fps = h('p.note'); ui.live(fps, () => { fps.textContent = `${Math.round(G.fps)} fps at ${G.post.w} × ${G.post.h}${s.adaptive && g.auto < 0.99 ? ', resolution lowered to keep it smooth' : ''}`; });
+  root.append(group('Quality', h('div.chips', Object.entries(names).map(([k, n]) => h('button.chip', { type: 'button', 'aria-pressed': String(s.preset === k), onclick: () => { g.setPreset(k); G.save(); ui.refresh(); } }, n))), fps)); const mark = () => root.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c.textContent === names[s.preset]))), set = (k, v) => { g.set(k, v); mark(); G.save(); };
+  const f = ([k, label, o]) => o === 'b' ? toggle({ label, value: s[k], on: v => set(k, v) }) : Array.isArray(o[0]) ? choice({ label, options: o, value: s[k], on: v => set(k, v) }) : slider({ label, min: o[0], max: o[1], step: o[2], unit: k === 'view' ? 'm' : '×', value: s[k], on: () => { }, done: v => set(k, v) }); root.append(group('Effects', h('div.two', GFX.Effects.map(f))), group('Detail', GFX.Quality.map(f))); return root;
+}

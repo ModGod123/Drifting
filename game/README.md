@@ -1,0 +1,18 @@
+# Ultimate Drift
+
+A browser drifting sandbox. Three.js r188, plain ES modules, no build step.
+
+Run it: `npx serve .` (or any static server) in this folder, then open the address it prints. Opening index.html straight from disk will not work, because browsers block ES modules on file://.
+
+| Folder | What lives there |
+|---|---|
+| src/core | Game loop, 400 Hz physics scheduler, input, cameras, weather and clock, AI driver |
+| src/vehicle | Rigid body, tyre model, suspension, engine, gearbox, differential, car data, bodywork |
+| src/tracks | Spline roads, collision world, endless generator, streaming, props, editor, JSON format |
+| src/graphics | Materials, procedural textures, sky and light, post-processing, particles, presets |
+| src/audio | Synthesised engine, tyre and ambient sound, music player, tag reader |
+| src/scoring | Drift scoring, analysis, replay |
+| src/storage | IndexedDB and localStorage |
+| src/ui | Every screen and the driving HUD |
+
+Add a car: copy an entry in `src/vehicle/CarData.js`. Add a location: copy an entry in `src/tracks/TrackLibrary.js`, or export one from the editor.

@@ -1,0 +1,12 @@
+{
+  "name": "ultimate-drift",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser drifting sandbox built with Three.js",
+  "scripts": {
+    "start": "npx serve game",
+    "test": "node test/phys.mjs && node test/gen.mjs && node test/ai.mjs && node test/func.mjs"
+  },
+  "devDependencies": { "playwright": "^1.50.0", "three": "0.188.0" }
+}

@@ -1,0 +1,2 @@
+import { open, server } from './lib.mjs'; const { b, p } = await open('/index.html', { w: 1280, h: 720 }); const t0 = Date.now();
+await p.waitForFunction('window.ui?.shell || document.querySelector("#boot.err")', null, { timeout: 120000 }); console.log('boot', Date.now() - t0); await p.evaluate('game.gfx.setPreset("medium"), game.settings.gfx.adaptive=false, game.settings.gfx.scale=.6, game.gfx.apply()'); await p.waitForTimeout(3000); await p.screenshot({ path: '/tmp/a.png' }); console.log(p.errs.length, 'errors'); await b.close(); server.close();

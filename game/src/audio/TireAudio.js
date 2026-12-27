@@ -1,0 +1,10 @@
+import { clamp, damp } from '../core/util.js';
+// Tyre voice: a tonal squeal, a broadband scrub and a loose-surface roar, each driven by the simulated slip.
+export class TireAudio {
+  constructor(A, out) { const c = A.ctx; this.c = c; this.nodes = []; const v = (buf, type, f, q) => { const s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(out); s.start(0, Math.random()); this.nodes.push(s); return { s, b, g }; }; this.sq = v(A.squeal, 'bandpass', 900, 1.1); this.sq2 = v(A.squeal, 'bandpass', 1400, 1.6); this.sc = v(A.noise, 'bandpass', 420, 0.6); this.lo = v(A.noise, 'lowpass', 900, 0.4); this.ro = v(A.noise, 'lowpass', 180, 0.5); this.a = [0, 0, 0]; }
+  update(dt, P, gain = 1) {
+    let sq = 0, sc = 0, lo = 0, sp = 0; for (const w of P.wheels) { if (w.fz < 200) continue; const loose = w.g.surf >= 3 && w.g.surf <= 6, s = clamp((w.tire.slip - 0.85) / 1.4, 0, 1) * clamp(w.tire.slipV / 4, 0, 1) * clamp(w.fz / 3500, 0.2, 1.3), wet = w.g.wet; if (loose) lo += s * 0.3 + clamp(P.speed / 40, 0, 1) * 0.12; else { sq += s * (1 - wet * 0.8) * (w.g.surf === 7 ? 1.5 : 1); sc += s * (0.5 + wet * 0.5); } sp = Math.max(sp, w.tire.slipV * s); }
+    const a = this.a; a[0] = damp(a[0], sq, 12, dt); a[1] = damp(a[1], sc, 12, dt); a[2] = damp(a[2], lo, 10, dt); const t = this.c.currentTime, S = (p, v) => p.setTargetAtTime(v, t, 0.03), pitch = 0.82 + clamp(sp / 22, 0, 1) * 0.42; S(this.sq.g.gain, Math.min(0.5, a[0] * 0.17) * gain); S(this.sq2.g.gain, Math.min(0.3, a[0] * 0.08) * gain); S(this.sq.s.playbackRate, pitch); S(this.sq2.s.playbackRate, pitch * 1.16); S(this.sc.g.gain, Math.min(0.7, a[1] * 0.3) * gain); S(this.sc.b.frequency, 300 + sp * 22); S(this.lo.g.gain, Math.min(1, a[2] * 1.1) * gain); S(this.ro.g.gain, clamp(P.speed / 45, 0, 1) * 0.5 * (P.grounded ? 1 : 0) * gain);
+  }
+  stop() { this.nodes.forEach(n => { try { n.stop(); } catch { } n.disconnect(); }); }
+}

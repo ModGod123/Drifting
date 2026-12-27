@@ -1,0 +1,12 @@
+<!DOCTYPE html><style>body{margin:0;background:#222}canvas{display:block}</style><script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'; import { Vehicle } from '/src/vehicle/Vehicle.js'; import { defaultTune } from '/src/vehicle/CarData.js'; import { defaultLook } from '/src/vehicle/VehicleCustomization.js';
+const r = new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(innerWidth,innerHeight); r.toneMapping=THREE.ACESFilmicToneMapping; r.shadowMap.enabled=true; document.body.append(r.domElement);
+const pm = new THREE.PMREMGenerator(r), env = pm.fromScene(new RoomEnvironment(),.04).texture;
+const flat = { ground(x,z,y,o){o.h=0;o.nx=0;o.ny=1;o.nz=0;o.grip=1;o.rough=0;o.wet=0;o.surf=0;o.puddle=0;return o;} };
+window.shot = (list, view) => { r.setScissorTest(true); const n=list.length, cols=n>4?3:n>1?2:1, rows=Math.ceil(n/cols), w=innerWidth/cols, h=innerHeight/rows;
+ list.forEach(([id,look,tune,v],i)=>{ const s=new THREE.Scene(); s.background=new THREE.Color(0x6d747b); s.environment=env; const l=new THREE.DirectionalLight(0xffffff,3); l.position.set(4,8,6); l.castShadow=true; l.shadow.normalBias=.02; l.shadow.bias=-.0005; l.shadow.mapSize.set(1024,1024); s.add(l); const f=new THREE.Mesh(new THREE.PlaneGeometry(40,40).rotateX(-1.5708),new THREE.MeshStandardMaterial({color:0x44484c,roughness:.6})); f.receiveShadow=true; s.add(f);
+  const c=new Vehicle(flat); c.setup({car:id,tune:{...defaultTune(id),...tune},look:{...defaultLook(id),...look}}); c.setPose(0,0,0,0); for(let k=0;k<400;k++)c.phys.step(1/400); c.phys.steer=.3; c.phys.wheels[0].steer=c.phys.wheels[1].steer=.35; c.savePrev(); c.sync(1,.016); s.add(c.root); window.car=c;
+  const cam=new THREE.PerspectiveCamera(30,w/h,.05,100); const p=v||view; cam.position.set(...p.slice(0,3)); cam.lookAt(p[3]||0,p[4]??.55,p[5]||0); if(p[6]) {cam.fov=p[6];cam.updateProjectionMatrix();} r.setViewport(i%cols*w,(rows-1-(i/cols|0))*h,w,h); r.setScissor(i%cols*w,(rows-1-(i/cols|0))*h,w,h); r.render(s,cam); }); window.tris=r.info.render.triangles; };
+window.ready=1;
+</script>

@@ -1,0 +1,2 @@
+import { open, server } from './lib.mjs'; const { b, p } = await open('/test/car.html', { w: 1500, h: 900 }); await p.waitForFunction('window.ready');
+const j = JSON.parse(process.argv[2]), v = JSON.parse(process.argv[3] || '[5.2,1.7,6.4]'); await p.evaluate(([j, v]) => shot(j, v), [j, v]); await p.screenshot({ path: '/tmp/car.png' }); console.log('tris', await p.evaluate('tris')); await b.close(); server.close();

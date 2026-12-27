@@ -1,0 +1,15 @@
+// Compact ring-buffer recording of everything needed to redraw the car, including tyre state for smoke and marks.
+const W = 40, HZ = 30;
+export class ReplaySystem {
+  constructor(sec = 240) { this.max = sec * HZ; this.d = new Float64Array(this.max * W); this.n = 0; this.head = 0; this.t = 0; this.acc = 0; this.playing = false; }
+  clear() { this.n = this.head = 0; this.t = 0; this.acc = 0; }
+  record(dt, P) { this.t += dt; this.acc += dt; if (this.acc < 1 / HZ) return; this.acc %= 1 / HZ; const o = (this.head % this.max) * W, d = this.d; d[o] = this.t; d.set(P.p, o + 1); d.set(P.q, o + 4); d.set(P.v, o + 8); d[o + 11] = P.engine.rpm; d[o + 12] = P.in.throttle; d[o + 13] = P.in.brake; d[o + 14] = P.steer; d[o + 15] = P.gearbox.gear; d[o + 16] = P.beta; P.wheels.forEach((w, i) => { const k = o + 17 + i * 5; d[k] = w.sus.len; d[k + 1] = w.rot; d[k + 2] = w.steer; d[k + 3] = w.tire.slip; d[k + 4] = w.power; }); d[o + 37] = P.in.hand; d[o + 38] = P.wheels[2].tire.temp; d[o + 39] = P.wheels[2].w; this.head++; this.n = Math.min(this.n + 1, this.max); }
+  get length() { return this.n > 1 ? this.at(this.n - 1)[0] - this.at(0)[0] : 0; }
+  at(i) { const k = ((this.head - this.n + i) % this.max + this.max) % this.max * W; return this.d.subarray(k, k + W); }
+  // writes an interpolated frame into a physics body for rendering
+  apply(P, time, world) {
+    const T = this.at(0)[0] + time, i = Math.max(0, Math.min(this.n - 2, Math.floor((T - this.at(0)[0]) * HZ - 0.5))); let j = i; while (j < this.n - 2 && this.at(j + 1)[0] < T) j++; while (j > 0 && this.at(j)[0] > T) j--; const a = this.at(j), b = this.at(j + 1), f = Math.max(0, Math.min(1, (T - a[0]) / (b[0] - a[0] || 1))), L = k => a[k] + (b[k] - a[k]) * f, jump = Math.hypot(b[1] - a[1], b[3] - a[3]) > 6, g = jump ? 0 : f, M = k => a[k] + (b[k] - a[k]) * g;
+    for (let k = 0; k < 3; k++) { P.p[k] = M(1 + k); P.v[k] = L(8 + k); } let dt = 0; for (let k = 4; k < 8; k++) dt += a[k] * b[k]; const s = dt < 0 ? -1 : 1; for (let k = 0; k < 4; k++) P.q[k] = a[4 + k] + (b[4 + k] * s - a[4 + k]) * g; const l = Math.hypot(...P.q); for (let k = 0; k < 4; k++) P.q[k] /= l; P.axes(); P.speed = Math.hypot(...P.v); P.engine.w = L(11) / 9.5493; P.engine.thr = P.in.throttle = L(12); P.in.brake = L(13); P.steer = L(14); P.gearbox.gear = a[15]; P.beta = L(16); P.in.hand = L(37); P.grounded = 4;
+    P.wheels.forEach((w, i) => { const k = 17 + i * 5; w.sus.len = M(k); w.rot = L(k + 1); w.steer = L(k + 2); w.tire.slip = L(k + 3); w.power = L(k + 4); w.tire.temp = i > 1 ? L(38) : 50; w.w = i > 1 ? L(39) : P.speed / w.r; const x = P.p[0] + P.X[0] * w.x + P.Z[0] * w.z, z = P.p[2] + P.X[2] * w.x + P.Z[2] * w.z; world.ground(x, z, P.p[1] + 0.3, w.g); w.cp = [x - P.p[0], w.g.h - P.p[1], z - P.p[2]]; const cs = Math.cos(w.steer), sn = Math.sin(w.steer); w.fdir = [P.Z[0] * cs + P.X[0] * sn, 0, P.Z[2] * cs + P.X[2] * sn]; w.Vx = P.v[0] * w.fdir[0] + P.v[2] * w.fdir[2]; w.fz = 3300; const lat = P.v[0] * w.fdir[2] - P.v[2] * w.fdir[0]; w.tire.slipV = Math.hypot(w.w * w.r - w.Vx, lat); });
+  }
+}

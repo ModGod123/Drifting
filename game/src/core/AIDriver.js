@@ -1,0 +1,21 @@
+import { clamp, lerp, smooth, damp } from './util.js';
+// Drives any physics body along the road's sample chain. It uses the same pedals, wheel and handbrake as the player.
+export class AIDriver {
+  constructor(car, { style = 'drift', skill = 0.8, offset = 0 } = {}) { car.phys.assist.tc = style === 'drift' ? 1 : 2; car.phys.assist.stability = 0.9; this.car = car; this.style = style; this.skill = skill; this.off = offset; this.hint = null; this.stuck = 0; this.hand = 0; this.st = 0; this.dir = 0; this.cool = 0; }
+  locate(world) { const p = this.car.phys.p, n = world.nearest(p[0], p[2], p[1], N, 8); if (n) this.hint = n.s; this.lat = n ? n.lat : 0; return this.hint; }
+  ahead(s, d) { let c = s; for (let i = 0; i < d / 2 && c.next; i++) c = c.next; return c; }
+  update(dt, world, target = null) { // target: {gap, speed, beta} for tandem running
+    const P = this.car.phys, I = P.in, s = this.locate(world); if (!s) { I.throttle = 0; I.brake = 1; return; } const v = P.speed, look = clamp(5 + v * 0.62, 7, 26), a = this.ahead(s, look), mu = P.wheels[2].tire.mu || 1, g = 9.81 * mu;
+    // corner ahead: strongest curvature weighted by distance
+    let vt = 60, kN = 0, c = s; const D = 20 + v * v / (1.2 * g); for (let d = 0; d < D && c; d += 2, c = c.next) { const k = Math.abs(c.k); if (k > 0.004) { const vc = Math.sqrt((this.style === 'drift' ? 0.72 : 0.8) * g * lerp(0.8, 1, this.skill) / k), allow = Math.sqrt(vc * vc + 2 * 0.5 * g * Math.max(0, d - 3)); vt = Math.min(vt, allow); } if (d > v * 0.25 && d < 8 + v * 0.9 && Math.abs(c.k) > Math.abs(kN)) kN = c.k; } vt = Math.min(vt, lerp(24, 46, this.skill)); if (target) vt = clamp(vt, 0, Math.max(5, target.speed + target.gap * 0.55)); if (this.cap) vt = Math.min(vt, this.cap);
+    const kNow = s.k, inside = clamp(kN * 60, -1, 1) * (s.hw - 2.4) * 0.45, off = clamp(this.off + inside, -s.hw + 1.4, s.hw - 1.4), tx = a.x + a.nx * off, tz = a.z + a.nz * off, vd = v > 3 ? Math.atan2(P.v[0], P.v[2]) : Math.atan2(P.Z[0], P.Z[2]), want = Math.atan2(tx - P.p[0], tz - P.p[2]); let e = Math.atan2(Math.sin(want - vd), Math.cos(want - vd));
+    const kd = 2 * Math.sin(e) / look, need = kd * v * v / g; let steer = need * 1.25, thr = clamp((vt - v) * 0.35 + 0.25, 0, 1), br = clamp((v - vt - 1.2) * 0.22, 0, 1); const beta = -P.beta; // positive = nose left of travel
+    this.cool -= dt; if (this.style === 'drift' && P.grounded > 2) {
+      const sg = Math.sign(kN), tight = Math.abs(kN) > 1 / 75 && v > 8.5; if (tight && Math.abs(need) < 1.6) { const bt = sg * clamp(0.32 + Math.abs(kN) * 7, 0.35, lerp(0.55, 0.8, this.skill)); this.dir = sg; const err = bt - beta, drifting = Math.abs(beta) > 0.2 && Math.sign(beta) === sg; if (!drifting && Math.abs(kN) > 1 / 60 && this.cool <= 0) { this.hand = 0.32; this.cool = 1.6; } steer = clamp(err * 1.7 + P.betaRate * 0.28 + need * 0.55, -1, 1); thr = drifting ? clamp(0.62 + (vt * 1.04 - v) * 0.09 - Math.max(0, Math.abs(beta) - 0.75) * 1.5, 0.12, 1) : 0.75; br = clamp((v - vt * 1.25) * 0.2, 0, 0.5); } else if (Math.abs(beta) > 0.25) { steer = clamp(need * 0.9 - beta * 0.9 + P.betaRate * 0.25, -1, 1); thr = clamp(thr * 0.55, 0.15, 0.6); } }
+    // spun: stop feeding power, straighten, and rejoin if pointing the wrong way
+    const face = P.Z[0] * s.tx + P.Z[2] * s.tz; if (Math.abs(beta) > 1.15 && v > 2) { thr = 0; br = 0.7; steer = -Math.sign(beta); this.hand = 0; this.cool = 2.5; } else if (face < 0.2 && v < 9) { this.stuck += dt * 1.6; thr = 0.4; const h = Math.atan2(P.Z[0], P.Z[2]); steer = Math.sign(Math.sin(want - h)); br = 0; }
+    this.hand -= dt; I.hand = this.hand > 0 ? 1 : 0; if (I.hand) { thr = 0.15; steer = clamp(this.dir * 0.9, -1, 1); } this.st = damp(this.st, clamp(steer, -1, 1), 11, dt); I.steer = this.st; I.throttle = damp(I.throttle, thr, 9, dt); I.brake = P.gearbox.gear < 0 ? 0 : damp(I.brake, br, 14, dt);
+    if (v < 1.2 && !this.hold) { this.stuck += dt; } else this.stuck = Math.max(0, this.stuck - dt * 2); if (Math.abs(this.lat) > s.hw + 7) this.stuck += dt * 1.5; if (Math.abs(P.beta) > 1.9 && v < 4) this.stuck += dt; if (P.Y[1] < 0.3) this.stuck += dt; if (this.stuck > 2.6) { this.stuck = 0; const y = Math.atan2(s.tx, s.tz); this.car.setPose(s.x + s.nx * this.off, s.y, s.z + s.nz * this.off, y, 6); this.resets = (this.resets || 0) + 1; }
+  }
+}
+const N = {};
