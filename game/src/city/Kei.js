@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Mesher } from './Mesher.js';
 import { creased } from '../vehicle/Panels.js';
+import { PID } from './Wreck.js';
 // Small Japanese work vehicles for the Tokyo traffic. They exist only as traffic, so they are plain shells made straight into the traffic format.
 // st: stations from nose to tail [z, height, half width, what fills the part behind it: '' body, 'w' side window, 'f' windscreen]. zw: axles
 const SPEC = {
@@ -10,7 +11,8 @@ const SPEC = {
 };
 export const KEI = Object.keys(SPEC);
 const bin = M => ({ p: M.p, nr: M.n, c: M.c, e: M.e, i: M.i, n: M.k });
-const smooth = M => { const g = creased(M.build()), n = g.attributes.position.count; return { p: [...g.attributes.position.array], nr: [...g.attributes.normal.array], c: Array(n * 3).fill(1), e: Array(n).fill(0), i: Array.from({ length: n }, (_, i) => i), n }; };
+// long triangles are halved along their longest edge, so that a flat panel has enough points to crumple. Neighbours split a shared edge the same way
+const smooth = M => { const g = creased(M.build()), P = g.attributes.position, Q = g.attributes.normal, p = [], nr = [], cut = (t, d) => { const len = i => Math.hypot(...[0, 1, 2].map(k => t[i][k] - t[(i + 1) % 3][k])), i = [0, 1, 2].reduce((a, b) => len(b) > len(a) + 1e-6 ? b : a); if (!d || len(i) < 0.34) { for (const v of t) { p.push(v[0], v[1], v[2]); nr.push(v[3], v[4], v[5]); } return; } const A = t[i], B = t[(i + 1) % 3], C = t[(i + 2) % 3], m = A.map((v, k) => (v + B[k]) / 2); cut([A, m, C], d - 1); cut([m, B, C], d - 1); }; for (let i = 0; i < P.count; i += 3) cut([0, 1, 2].map(j => [P.getX(i + j), P.getY(i + j), P.getZ(i + j), Q.getX(i + j), Q.getY(i + j), Q.getZ(i + j)]), 12); const n = p.length / 3; return { p, nr, c: Array(n * 3).fill(1), e: Array(n).fill(0), i: Array.from({ length: n }, (_, i) => i), n }; };
 // wheel: the light wheel of a real car model and its radius
 export function buildKei(id, wheel, wr) {
   const s = SPEC[id], { st, zw, belt, r, W, L } = s, P = new Mesher(), Gl = new Mesher(), M = new Mesher(), T = new Mesher(), w = W / 2, R = r + 0.055, yb = 0.24 + (r - 0.26), front = st[0][0], rear = st.at(-1)[0];
@@ -29,12 +31,17 @@ export function buildKei(id, wheel, wr) {
   if (id === 'keivan') { box(0, yb - 0.02, rear + 0.01, W - 0.12, 0.2, 0.12, '#2a2d2f'); lamps(rear - 0.004, w - 0.09, 0.66, 0.3); plate(rear - 0.06); for (const q of [-1, 1]) box(q * (w - 0.004), belt - 0.05, -0.7, 0.012, 0.02, 1.5, dark); }
   if (id === 'keitruck') { const a = rear - 0.05, b = -1.69, c = (a + b) / 2, d = a - b; box(0, 0.42, c, 0.8, 0.2, d, dark); P.box(0, 0.62, c, W, 0.07, d, '#ffffff', { bottom: 1 }); for (const q of [-1, 1]) P.box(q * (w - 0.02), 0.69, c, 0.035, 0.28, d, '#ffffff'); P.box(0, 0.69, b + 0.02, W, 0.28, 0.035, '#ffffff'); box(0, 0.69, c, W - 0.08, 0.012, d - 0.06, '#4d5254'); for (const q of [-1, 1]) box(q * (w - 0.06), 0.69, a - 0.02, 0.05, 1.02, 0.05, '#cfd3d4'); box(0, 1.67, a - 0.02, W - 0.12, 0.045, 0.045, '#cfd3d4'); box(0, 0.36, b + 0.03, W - 0.1, 0.2, 0.06, '#2a2d2f'); lamps(b - 0.01, w - 0.12, 0.44, 0.1); plate(b - 0.02); }
   if (id === 'boxtruck') { const a = 1.22, b = -2.97, c = (a + b) / 2, d = a - b; box(0, 0.5, c, 0.9, 0.28, d, dark); box(0, 0.8, c, W, 2.15, d, '#e9ebe8'); for (const q of [-1, 1]) { box(q * w, 1.2, c, 0.01, 0.32, d - 0.1, '#2d6fae'); box(q * (w - 0.1), 0.45, c + 0.7, 0.05, 0.3, 1.2, '#8d9396'); for (const z of [a - 0.03, b + 0.03]) box(q * (w - 0.03), 0.8, z, 0.08, 2.16, 0.08, '#aeb4b6'); } box(0, 0.8, b - 0.004, 0.025, 2.1, 0.012, dark); box(0, 0.5, b + 0.03, W - 0.1, 0.25, 0.08, '#2a2d2f'); lamps(b - 0.02, w - 0.16, 0.6, 0.12); plate(b - 0.02); }
+  // which breakable part each face belongs to, judged by where its middle is. Boxes come in fours, the skin in threes
+  const tag = (L, n, f) => { L.q = []; for (let i = 0; i < L.n; i += n) { const m = [0, 0, 0]; for (let j = 0; j < n * 3; j++) m[j % 3] += L.p[i * 3 + j] / n; const id = PID[f(...m, L.e[i]) || ''] || 0; for (let j = 0; j < n; j++) L.q.push(id); } return L; }, S = x => x < 0 ? 'R' : 'L', end = Math.min(rear, id === 'keivan' ? 0 : id === 'keitruck' ? -1.69 : -2.97), sided = (x, z) => Math.abs(x) > w * 0.8 && z < st[3][0] && z > st[4][0];
   const k = r / wr, a = wheel.attributes, x = w - 0.09, n = a.position.count;
-  return { out: { paint: smooth(P), body: bin(M), glass: smooth(Gl), tail: bin(T), wheel: { p: Array.from(a.position.array, v => v * k), nr: [...a.normal.array], c: [...a.color.array], e: [...a.aE.array], i: [...wheel.index.array], n } }, meta: { id, half: [w, L / 2], h: s.H, m: s.m, r, zF: L / 2, zR: -L / 2, paints: s.paints, wheels: zw.flatMap(z => [[x, r, z, 1], [-x, r, z, -1]]) } };
+  return { out: { paint: tag(smooth(P), 3, (x, y, z) => sided(x, z) && y > yb + 0.1 && y < belt && 'door' + S(x)), body: tag(bin(M), 4, (x, y, z, e) => e > 0 ? 'lamp' + S(x) : Math.abs(x) > w + 0.03 ? 'mirror' + S(x) : y < yb + 0.27 && z > front - 0.12 ? 'bumperF' : y < yb + 0.27 && z < end + 0.12 && 'bumperR'), glass: tag(smooth(Gl), 3, (x, y, z) => sided(x, z) ? 'doorGlass' + S(x) : z > st[2][0] ? 'windscreen' : z < rear + 0.12 && 'rearGlass'), tail: tag(bin(T), 4, x => 'tail' + S(x)), wheel: { p: Array.from(a.position.array, v => v * k), nr: [...a.normal.array], c: [...a.color.array], e: [...a.aE.array], i: [...wheel.index.array], n } }, meta: { id, half: [w, L / 2], h: s.H, m: s.m, r, zF: L / 2, zR: -L / 2, paints: s.paints, wheels: zw.flatMap(z => [[x, r, z, 1], [-x, r, z, -1]]) } };
 }
 // roof lamp and the red "vacant" light behind the windscreen, added to a saloon
+const add = (B, M) => { const n = B.n; B.p.push(...M.p); B.nr.push(...M.n); B.c.push(...M.c); B.e.push(...M.e); B.i.push(...M.i.map(i => i + n)); B.n += M.k; };
+// plain dark insides that show through a missing door or bonnet. s: car shape, y and z: where its origin sits
+export function innards(out, s, y, z) { const M = new Mesher(), b = s.b, box = (yy, a, c, w, h, col) => M.box(0, y + yy, z + (a + c) / 2, w, h, c - a, col, { bottom: 1 }), eng = Math.min(b.hoodY, b.noseY) - 0.42; box(0.2, b.deck + 0.05, b.cowl - 0.05, s.W * 2 - 0.36, b.beltY - 0.34, '#0e0f11'); box(0.28, b.cowl, s.zF - 0.42, 0.86, eng, '#1c1e20'); box(0.28 + eng, b.cowl + 0.12, s.zF - 0.62, 0.42, 0.05, '#8a8f93'); for (const q of [s.zF - 0.26, s.zR + 0.18]) box(0.4, q, q + 0.08, s.W * 1.4, 0.13, '#5b5f63'); add(out.body, M); }
 export function taxi(out) {
-  const top = (z0, z1) => { let y = 0, z = 0; for (const L of [out.paint, out.body, out.glass]) for (let i = 0; i < L.p.length; i += 3) if (Math.abs(L.p[i]) < 0.3 && L.p[i + 2] > z0 && L.p[i + 2] < z1 && L.p[i + 1] > y) { y = L.p[i + 1]; z = L.p[i + 2]; } return [y, z]; }, [y, z] = top(-9, 9), M = new Mesher(), B = out.body, n = B.n; // the lamp stands on the highest point of the roof
+  const top = (z0, z1) => { let y = 0, z = 0; for (const L of [out.paint, out.body, out.glass]) for (let i = 0; i < L.p.length; i += 3) if (Math.abs(L.p[i]) < 0.3 && L.p[i + 2] > z0 && L.p[i + 2] < z1 && L.p[i + 1] > y) { y = L.p[i + 1]; z = L.p[i + 2]; } return [y, z]; }, [y, z] = top(-9, 9), M = new Mesher(); // the lamp stands on the highest point of the roof
   M.box(0, y - 0.03, z, 0.5, 0.06, 0.2, '#1a1c1e'); M.box(0, y + 0.03, z, 0.44, 0.13, 0.15, '#ffe9b8', { e: 2.2 }); M.box(0, y + 0.055, z, 0.3, 0.075, 0.156, '#c0301c', { e: 0.8 });
-  B.p.push(...M.p); B.nr.push(...M.n); B.c.push(...M.c); B.e.push(...M.e); B.i.push(...M.i.map(i => i + n)); B.n += M.k;
+  add(out.body, M);
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, smooth } from '../core/util.js';
 import { LatticeTexture, bendable } from './DamageShader.js';
 // Turns the bent lattice into things you notice: latches pop, doors swing, bumpers and wheels come off, glass shatters, steering bends, engines die.
-const TEAR = { hood: [0.11, 0.62], boot: [0.11, 0.55], doorL: [0.12, 0.40], doorR: [0.12, 0.40], rdoorL: [0.12, 0.40], rdoorR: [0.12, 0.40], bumperF: [9, 0.30], bumperR: [9, 0.28], fenderL: [9, 0.52], fenderR: [9, 0.52], mirrorL: [9, 0.09], mirrorR: [9, 0.09], skirtL: [9, 0.2], skirtR: [9, 0.2], wing: [9, 0.34], gateL: [9, 0.24], gateR: [9, 0.24], gateB: [9, 0.24], rack: [9, 0.4] };
+export const TEAR = { hood: [0.11, 0.62], boot: [0.11, 0.55], doorL: [0.12, 0.40], doorR: [0.12, 0.40], rdoorL: [0.12, 0.40], rdoorR: [0.12, 0.40], bumperF: [9, 0.30], bumperR: [9, 0.28], fenderL: [9, 0.52], fenderR: [9, 0.52], mirrorL: [9, 0.09], mirrorR: [9, 0.09], skirtL: [9, 0.2], skirtR: [9, 0.2], wing: [9, 0.34], gateL: [9, 0.24], gateR: [9, 0.24], gateB: [9, 0.24], rack: [9, 0.4] };
 const v0 = new THREE.Vector3(), box = new THREE.Box3();
 let uid = 0; const IP = new THREE.Matrix4(), IR = new THREE.Matrix4(), IT = new THREE.Matrix4(), RM = new THREE.Matrix4();
 // matrix that swings a panel about its hinge, following the bent body
