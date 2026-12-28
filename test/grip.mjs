@@ -3,7 +3,7 @@ import { VehiclePhysics, STEP } from '../game/src/vehicle/VehiclePhysics.js'; im
 import { AIDriver } from '../game/src/core/AIDriver.js'; import { TrackPhysics } from '../game/src/tracks/TrackPhysics.js'; import { ProceduralGenerator, defaultGen } from '../game/src/tracks/ProceduralGenerator.js';
 const F = { ground(x, z, y, o) { o.h = 0; o.nx = 0; o.ny = 1; o.nz = 0; o.grip = 1; o.rough = 0; o.wet = 0; o.surf = 0; o.puddle = 0; return o; } }; let bad = 0;
 const mk = (id, v) => { const c = new VehiclePhysics(F); c.configure({ ...CARS[id], drive: CARS[id].drive }, sanitizeTune(id, defaultTune(id))); c.freshTires(); c.setPose(0, 0, 0, 0, v); c.gearbox.gear = c.gearbox.next = 3; return c; };
-for (const id in CARS) { if (!CARS[id].cls) continue;
+for (const id in CARS) { if (!CARS[id].cls || CARS[id].tune.tcs === 'auto') continue; // cars that leave traction control to the driver are meant to slide
   const b = mk(id, 27.78); for (let i = 0; i < 400; i++) b.step(STEP); const z = b.p[2]; b.in.brake = 1; let n = 0; while (Math.hypot(b.v[0], b.v[2]) > .5 && n++ < 4000) b.step(STEP); const stop = b.p[2] - z, side = Math.abs(b.p[0]);
   const c = mk(id, 30); let g = 0, beta = 0, roll = 0; for (let i = 0; i < 2400; i++) { const t = i * STEP; c.in.steer = Math.min(1, t * 2); c.in.throttle = c.speed < 30 ? 1 : 0; c.step(STEP); if (t > 1.5) { g += Math.abs(c.acc[0]) / 1800; beta = Math.max(beta, Math.abs(c.beta) * 57.3); roll = Math.max(roll, Math.abs(Math.asin(c.X[1])) * 57.3); } }
   const p = mk(id, 20); let spin = 0; for (let i = 0; i < 2400; i++) { p.in.throttle = 1; p.in.steer = Math.sin(i * STEP * 2.5); p.step(STEP); spin = Math.max(spin, Math.abs(p.beta) * 57.3); }

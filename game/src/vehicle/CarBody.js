@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, smooth } from '../core/util.js';
 import { CARS } from './CarData.js';
 import { buildCabin, buildBay } from './CarInterior.js';
+import { miniShape, buildMini } from './MiniTruck.js';
 // Parametric bodywork. One lofted shell is cut into real panels (bonnet, boot, doors, bumpers) with true openings for lamps, grilles and glass.
 // Every triangle carries the name of its panel, so a crash can open it, tear it off or shatter it.
 export function shape(id) { // surface functions for a car
@@ -19,7 +20,7 @@ export function shape(id) { // surface functions for a car
   const deform = (x, y, z) => { const f = smooth(zF - 0.75, zF, z), r = smooth(zR + 0.55, zR, z), q = (x / W) ** 2; const bump = Math.exp(-(((y - 0.4) / 0.13) ** 2)); return [x, y, z - f * f * (b.curve * 1.35 * q + b.rake * 1.1 * Math.max(-0.1, y - 0.36) - 0.05 * bump + 0.45 * Math.max(0, 0.27 - y)) + r * r * (b.curve * 0.85 * q + 0.16 * Math.max(0, y - 0.5) - 0.045 * bump + 0.5 * Math.max(0, 0.32 - y))]; };
   const crown = (p, ys, z, ins = 0) => lerp(ys, top(z) - ins, 1 - (1 - p) ** (3 + box * 3)) + 0.013 * smooth(0.40, 0.50, p) * smooth(b.cowl - 0.05, b.cowl + 0.3, z) * smooth(zF - 0.12, zF - 0.5, z); // power dome on the bonnet
   const topY = (x, z) => { const s = side(sh(z), z), p = clamp(1 - Math.abs(x) / s, 0, 1); return crown(p, sh(z), z); };
-  return { crown, arch, c, b, L, zF, zR, W, aF, aR, Ra, wy, top, sh, plan, bot, side, deform, topY, box, curve };
+  const s = { crown, arch, c, b, L, zF, zR, W, aF, aR, Ra, wy, top, sh, plan, bot, side, deform, topY, box, curve }; return b.mini ? miniShape(s) : s;
 }
 class Builder { // collects triangles per material
   constructor(s) { this.s = s; this.g = {}; this.part = 'body'; }
@@ -49,7 +50,7 @@ class Surf {
 }
 const RAW = { deform: false };
 export function buildBody(id, look, tune, lod = 1) {
-  const s = shape(id), B = new Builder(s), { c, b, zF, zR, W, aF, aR, Ra, wy, box } = s, len = c.length, fine = lod > 0.6;
+  const s = shape(id), B = new Builder(s); if (s.b.mini) return buildMini(B, s, look); const { c, b, zF, zR, W, aF, aR, Ra, wy, box } = s, len = c.length, fine = lod > 0.6;
   const sideUV = sg => ([x, y, z]) => sg > 0 ? [(zF - z) / len * 0.5, 0.5 + y / 1.45 * 0.5] : [0.5 + (z - zR) / len * 0.5, 0.5 + y / 1.45 * 0.5], topUV = ([x, y, z]) => [(zF - z) / len * 0.5, (x / (2.1 * W) + 0.5) * 0.5];
   const li = look.lights || b.lights, ta = look.tail || b.tail, lift = b.lift || 0, race = look.front === 'race', aero = look.front === 'aero', r0 = 0.075;
   // lamp layouts. h height, q inner edge (share of half width), back wrap along the wing, rise sweep, slant of the inner edge
