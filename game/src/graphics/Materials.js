@@ -61,6 +61,8 @@ ${kind === 'road' ? `
   if(mk<4.5){float d1=(1.-smoothstep(.06,.06+fw,abs(al-hw*.5)))*ds;pa=max(q,d1);if(q>d1)pc=vec3(.72,.56,.2);} // avenue: double centre line, lane dashes
   else if(mk<5.5){float a1=1.-smoothstep(.07,.07+fw,abs(al-6.4)),d1=(1.-smoothstep(.06,.06+fw,abs(al-11.3)))*ds;pa=max(a1,d1);if(al<6.4&&fract((s0+lat)*.16)<.1){pa=max(pa,.8);}} // under the flyover
   else if(mk<6.5){float c1=(1.-smoothstep(.06,.06+fw,al))*step(fract(s0/7.),.5),p1=1.-smoothstep(.05,.05+fw,abs(al-(hw-2.25)));pa=max(c1,p1*.8);if(c1>p1)pc=vec3(.72,.56,.2);} // side street with parking
+  else if(mk>9.5&&mk<10.5){float d1=(1.-smoothstep(.06,.06+fw,abs(al-hw*.5)))*ds,c1=1.-smoothstep(.08,.08+fw,al);pa=max(max(c1,d1),e1*.8);if(c1>max(d1,e1))pc=vec3(.76,.5,.08);} // Tokyo avenue: one solid yellow centre line
+  else if(mk>10.5){float c1=(1.-smoothstep(.06,.06+fw,al))*step(fract(s0/10.),.5),p1=1.-smoothstep(.07,.07+fw,abs(al-(hw-2.25)));pa=max(c1,p1);} // Tokyo side street: all white
   else if(mk<7.5)pa=smoothstep(.0,.02+fw,abs(fract(lat/1.1)-.5)-.24)*step(al,hw-.5); // crossing
   else pa=step(0.,lat*(mk<8.5?1.:-1.))*step(al,hw-.4);} // stop line
  pa*=worn*${loose ? '0.' : '1.'};gPaint=pa;diffuseColor.rgb=mix(diffuseColor.rgb,pc*(.7+.3*gOrm.a),pa*.9);

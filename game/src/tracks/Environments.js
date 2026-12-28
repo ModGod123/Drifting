@@ -1,4 +1,4 @@
-import { base as townBase, seaLevel } from '../city/Plan.js';
+import { BASE, TOKYO, seaLevel } from '../city/Plan.js';
 import { fbm, smooth, clamp, lerp } from '../core/util.js';
 // Terrain shape, default surfaces and scenery recipe for each setting. `base` must stay pure: physics and meshes both sample it.
 export const ENVS = {
@@ -22,5 +22,6 @@ export const ENVS = {
       return lerp(-14, 3 + smooth(0, 260, d) * 46 * e * (0.5 + fbm(x / 170, z / 170, 3)), smooth(-60, 6, d)); },
     scenery: [['palm', 0.22, 4, 60], ['maple', 0.25, 12, 160], ['bush', 0.7, 3, 60], ['rock', 0.25, 5, 90], ['tuft', 1.6, 2, 26], ['house', 0.04, 18, 160]] },
 };
-ENVS.metro = { name: 'Kasugai City', hidden: true, surf: 'asphalt', ground: 'grass', shoulder: 'concrete', sh: 1, barrier: 1, mark: 2, relief: 1, lamps: 44, horizon: 'hills', road: 14, sea: seaLevel, base: townBase, scenery: [['pine', 0.75, 9, 260], ['maple', 0.4, 9, 160], ['bush', 0.45, 5, 50], ['rock', 0.08, 7, 90], ['tuft', 1.2, 2.2, 24]] };
+ENVS.metro = { name: BASE.name, hidden: true, surf: 'asphalt', ground: 'grass', shoulder: 'concrete', sh: 1, barrier: 1, mark: 2, relief: 1, lamps: 44, horizon: 'hills', road: 14, sea: seaLevel, base: BASE.base, scenery: [['pine', 0.75, 9, 260], ['maple', 0.4, 9, 160], ['bush', 0.45, 5, 50], ['rock', 0.08, 7, 90], ['tuft', 1.2, 2.2, 24]] };
+ENVS.tokyo = { ...ENVS.metro, name: TOKYO.name, horizon: 'fuji', base: TOKYO.base, scenery: [['pine', 0.75, 9, 260], ['sakura', 0.35, 7, 120], ['maple', 0.3, 9, 160], ['bush', 0.45, 5, 50], ['tuft', 1.2, 2.2, 24]] };
 export const envBase = (env, x, z, elev = 1) => ENVS[env].base(x, z, elev);

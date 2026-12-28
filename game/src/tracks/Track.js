@@ -5,7 +5,6 @@ import { RoadChunk, buildPad } from './RoadGenerator.js';
 import { PROPS, instanceGroup, disposeInstances, propSolid, propParts } from './Props.js';
 import { ProceduralGenerator } from './ProceduralGenerator.js';
 import { City } from '../city/City.js';
-import { SPOTS } from '../city/Plan.js';
 import { clamp } from '../core/util.js';
 // The active world: either an authored JSON track or an endless generated one, sharing the same physics, streaming and scenery.
 export class Track {
@@ -39,7 +38,7 @@ export class Track {
     const S = this.genP ? this.gen.live : this.main; if (!S) { const p = this.def.pads[0]; return { x: p.x, y: p.y, z: p.z, yaw: p.r }; }
     const s = S[this.genP ? 10 : Math.min(3, S.length - 1)]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) };
   }
-  nearestSpawn(x, y, z) { if (this.city && this.world.nearest(x, z, y, {}, 4)?.s.city) { const { s, lat } = this.world.nearest(x, z, y, {}, 4), d = lat > 0 ? -1 : 1, off = Math.min(s.hw - 3, s.hw > 14 ? 9.4 : 2.7); return { x: s.x - s.nx * off * d, y: this.world.height(s.x - s.nx * off * d, s.z - s.nz * off * d, y + 1), z: s.z - s.nz * off * d, yaw: Math.atan2(s.tx * d, s.tz * d) }; } if (this.city && x < -700) { const p = SPOTS[2]; return { x: p.x, y: this.world.height(p.x, p.z), z: p.z, yaw: p.r }; } const n = this.world.nearest(x, z, y, {}, 12) || this.world.nearest(x, z, null, {}); if (!n) { let bp = null, bd = 1e9; for (const p of this.world.pads) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bp = p; } } if (bp) return { x: clamp(x, bp.x - bp.w * 0.35, bp.x + bp.w * 0.35), y: bp.y, z: clamp(z, bp.z - bp.d * 0.35, bp.z + bp.d * 0.35), yaw: bp.r }; if (this.genP) { const s = this.gen.live[20]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; } return this.spawn(); } const s = n.s; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; }
+  nearestSpawn(x, y, z) { if (this.city && this.world.nearest(x, z, y, {}, 4)?.s.city) { const { s, lat } = this.world.nearest(x, z, y, {}, 4), d = (lat > 0 ? -1 : 1) * this.city.P.side, off = Math.min(s.hw - 3, s.hw > 14 ? 9.4 : 2.7); return { x: s.x - s.nx * off * d, y: this.world.height(s.x - s.nx * off * d, s.z - s.nz * off * d, y + 1), z: s.z - s.nz * off * d, yaw: Math.atan2(s.tx * d, s.tz * d) }; } if (this.city && x < this.city.P.XS[0]) { const p = this.city.P.SPOTS[2]; return { x: p.x, y: this.world.height(p.x, p.z), z: p.z, yaw: p.r }; } const n = this.world.nearest(x, z, y, {}, 12) || this.world.nearest(x, z, null, {}); if (!n) { let bp = null, bd = 1e9; for (const p of this.world.pads) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bp = p; } } if (bp) return { x: clamp(x, bp.x - bp.w * 0.35, bp.x + bp.w * 0.35), y: bp.y, z: clamp(z, bp.z - bp.d * 0.35, bp.z + bp.d * 0.35), yaw: bp.r }; if (this.genP) { const s = this.gen.live[20]; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; } return this.spawn(); } const s = n.s; return { x: s.x, y: s.y, z: s.z, yaw: Math.atan2(s.tx, s.tz) }; }
   // Clipping points sit at the inside of each apex, with an outer zone on corner exit
   makeClips() {
     this.clips = []; const S = this.main; if (!S || S.length < 40) return; if (this.def.clips) { this.clips = this.def.clips; return; } let i = 0; const n = S.length;
